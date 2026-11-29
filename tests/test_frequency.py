@@ -13,13 +13,13 @@ from hermes.web import settings
 from hermes.web.statistics import check_gaps
 
 
-STEPS = (("1m", 60, "1 dk"), ("5m", 300, "5 dk"), ("15m", 900, "15 dk"),
+STEPS = (("1m", 60, "1 dk"), ("3m", 180, "3 dk"), ("5m", 300, "5 dk"), ("15m", 900, "15 dk"),
          ("30m", 1800, "30 dk"), ("60m", 3600, "60 dk"), ("3h", 10800, "3 saat"),
          ("6h", 21600, "6 saat"), ("12h", 43200, "12 saat"))
 
 
 class FrequencyTests(unittest.TestCase):
-    def test_only_the_eight_requested_intervals_are_selectable(self):
+    def test_only_the_nine_requested_intervals_are_selectable(self):
         self.assertEqual(CARD_PRIORITIES, tuple(step[0] for step in STEPS))
         self.assertEqual(DEFAULT_PRIORITY, "1m")
         html = settings.new_watch_form(0, "settings/check")

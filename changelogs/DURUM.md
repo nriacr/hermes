@@ -5,6 +5,8 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-11-29 · Agent: Claude · Hermes 4.45.0: standart arama kartlarına 3 dk tarama süresi seçeneği (Togg listesi değişmedi). 858 test geçti; kurulum sonucu aşağıda/sonraki kayıtta.
+
 - 2026-11-19 · Agent: Codex · Hermes 4.44.3 (e353bca) canlı. Kartın silent alanı Supervisor şemasında eksikti; eklendi. 858 test ve HA yapılandırma kontrolü başarılı. Canlıda aynı kart true/false kaydet-oku, ayar yükleme ve panel durumu doğrulandı; geçici tercih geri alındı. Günlük tam kapsamlı yedek 8fc154d3 (<36 saat) doğrulandı. Kod geri dönüşü prepare_code_rollback.sh 9b6191f.
 
 - 2026-11-18 · Agent: Codex · Hermes 4.44.2 (924c5fb) canlı: Düşüştekiler/Yükseliştekiler, son 3 ve önceki 7 günlük ortanca fiyat farkıyla yüzde sıralaması. 857 test ve HA yapılandırma kontrolü geçti. Canlı panelde 3 düşüş, 0 yükseliş; yüzde etiketleri ve sıralama doğrulandı. Günlük tam yedek 8fc154d3 (05:37 TSİ, yaklaşık 16 saat); kod geri dönüşü prepare_code_rollback.sh aac6fe4.

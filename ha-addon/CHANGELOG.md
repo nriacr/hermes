@@ -1,5 +1,9 @@
 # Değişiklik günlüğü
 
+## 4.45.0
+
+- Standart arama kartlarına 3 dk tarama süresi seçeneği eklendi (Togg listesi değişmedi).
+
 ## 4.44.3
 
 - Kartın sessiz bildirim tercihi Home Assistant yapılandırma şemasına eklendi; kaydetme ve yeniden başlatma sonrası korunur.
