@@ -1,5 +1,9 @@
 # Değişiklik günlüğü
 
+## 4.45.1
+
+- Hepsiburada kart ikonu yeni uygulama ikonuyla değiştirildi.
+
 ## 4.45.0
 
 - Standart arama kartlarına 3 dk tarama süresi seçeneği eklendi (Togg listesi değişmedi).
