@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.45.3
+
+- 4.45.2 geri alındı: Amazon moladan sonra yine yeni bir anonim ziyaretçiyle dönüyor. Çerezleri
+  korumak da ilk istekteki captcha'yı engellemedi; sorunun kaynağı IP adresiydi.
+
 ## 4.45.2
 
 - Amazon engelinden sonraki moladan dönüşte aynı ziyaretçi, çerezleriyle devam ediyor.
