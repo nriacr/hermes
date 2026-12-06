@@ -1,5 +1,12 @@
 # Değişiklik günlüğü
 
+## 4.45.2
+
+- Amazon engelinden sonraki moladan dönüşte aynı ziyaretçi, çerezleriyle devam ediyor.
+  6 Aralık'ta her moladan sonra çerezsiz yeni ziyaretçiyle dönülmesi, ilk istekte 10 kez
+  üst üste yeniden captcha getirdi (iPhone 17 Pro Max, Galaxy Tab S12 Ultra, iPhone 18 Pro Max
+  kartları 4 saat okunamadı). Mola süreleri, hız ve tarama düzeni değişmedi.
+
 ## 4.45.1
 
 - Hepsiburada kart ikonu yeni uygulama ikonuyla değiştirildi.

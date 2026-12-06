@@ -419,7 +419,7 @@ class ClientBudgetTests(unittest.TestCase):
         self.assertEqual((access.counters["engel"], access.waves_today()), (1, 1))
         self.assertTrue(access.lowered)
 
-    def test_after_a_block_nothing_is_sent_until_the_hold_ends_then_a_new_visitor_starts(self):
+    def test_after_a_block_nothing_is_sent_until_the_hold_ends_then_the_same_visitor_continues(self):
         fake = FakeTime()
         access = access_with(fake)
         challenge = requests.Response()
@@ -451,9 +451,9 @@ class ClientBudgetTests(unittest.TestCase):
                 self.assertEqual((len(sessions), len(sessions[0].sent), access.counters["istek"]), (1, 1, 1))
                 fake.advance(AMAZON_BLOCK_HOLD_SECONDS)
                 client.fetch("https://www.amazon.com.tr/dp/B000000002", 10)
-        self.assertEqual(len(sessions), 2)
-        self.assertTrue(sessions[0].closed)
-        self.assertEqual(sessions[1].sent, ["https://www.amazon.com.tr/dp/B000000002"])
+        self.assertEqual(len(sessions), 1)
+        self.assertEqual(sessions[0].sent, ["https://www.amazon.com.tr/dp/B000000001",
+                                            "https://www.amazon.com.tr/dp/B000000002"])
 
     def test_headers_name_one_consistent_chrome_and_never_force_a_reload(self):
         sent = {}
@@ -508,13 +508,6 @@ class CookieJarTests(unittest.TestCase):
         save_json(self.path, [{"name": "a", "value": "b", "domain": ".amazon.com.tr", "path": "/", "expires": 1}])
         self.assertEqual(load_cookies(requests.Session(), self.path), 0)
 
-    def test_cookies_saved_before_the_last_block_are_left_behind(self):
-        session = requests.Session()
-        session.cookies.set("session-id", "marked", domain=".amazon.com.tr", path="/")
-        save_cookies(session, self.path)
-        saved_at = self.path.stat().st_mtime
-        self.assertEqual(load_cookies(requests.Session(), self.path, blocked_at=saved_at + 1), 0)
-        self.assertEqual(load_cookies(requests.Session(), self.path, blocked_at=saved_at - 60), 1)
 
     def test_missing_or_broken_file_restores_nothing(self):
         self.assertEqual(load_cookies(requests.Session(), self.path), 0)

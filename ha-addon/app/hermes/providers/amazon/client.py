@@ -7,7 +7,7 @@ always reads prices from the server again.
 It presents itself as one consistent browser (3.6.0): curl_cffi's own Chrome
 profile sets the TLS handshake and every header in Chrome's order; Hermes only
 says which language and platform it has. After a block it sends nothing for a
-while, and the first request after that starts a new anonymous visitor.
+while, then the same visitor, cookies included, continues.
 """
 
 import os
@@ -205,18 +205,17 @@ def _cookie_jar(session):
     return getattr(cookies, "jar", cookies)
 
 
-def load_cookies(session, path: Optional[Path], blocked_at: Optional[float] = None) -> int:
+def load_cookies(session, path: Optional[Path]) -> int:
     """Put the saved anonymous cookies back, so a restart does not look like a new visitor.
 
-    Cookies saved before the last block belong to the visitor Amazon marked; they are left behind.
+    A block does not retire them: returning after a hold as a cookieless stranger was
+    captcha'd again on every first request (6 December 2026, ten holds in a row).
     """
     if path is None:
         return 0
     try:
         saved_at = path.stat().st_mtime
         if time.time() - saved_at > AMAZON_COOKIE_MAX_AGE_SECONDS:
-            return 0
-        if blocked_at is not None and saved_at <= blocked_at:
             return 0
     except OSError:
         return 0
@@ -260,8 +259,6 @@ class AmazonClient:
         self.requests_session = CountedSession()
         _seed_session(self.requests_session)
         self.curl_session = None
-        # When the current anonymous visitor (curl session) began; a later block retires it.
-        self.identity_started_at = 0.0
         # Request budget (window, slow start) and the cookie jar that survives restarts.
         self.access = access or AmazonAccess()
         # Two lane threads read through this client: the Depo lane ("main") and the variant sweep ("").
@@ -404,18 +401,12 @@ class AmazonClient:
 
     def _http_read(self, url: str, timeout: int, expect_search: bool) -> str:
         if curl_requests is not None:
-            blocked_at = self.access.last_block_at
-            if self.curl_session is not None and blocked_at is not None and blocked_at >= self.identity_started_at:
-                # The visitor Amazon marked is retired once the hold is over; the next one starts clean.
-                self.curl_session.close()
-                self.curl_session = None
-                log("Amazon moladan sonra yeni bir anonim ziyaretçi olarak devam ediyor (eski çerezler bırakıldı).")
+            # The same visitor, cookies included, continues after a hold.
             if self.curl_session is None:
                 self.curl_session = curl_requests.Session()
                 self.curl_session.curl_infos = list(CURL_TIMINGS)
-                self.identity_started_at = self.access.wall()
                 _seed_session(self.curl_session)
-                restored = load_cookies(self.curl_session, self.cookies_path, blocked_at)
+                restored = load_cookies(self.curl_session, self.cookies_path)
                 if restored:
                     log(f"Amazon çerezleri geri yüklendi: adet={restored}")
             try:

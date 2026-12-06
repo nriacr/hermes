@@ -194,9 +194,10 @@ screen: automatic submit after the fourth digit and explicit/manual locking.
   agent and client hints. No Referer (a bookmark visit, `Sec-Fetch-Site: none`)
   and no forced reload. After a block the client sends nothing for
   `AMAZON_BLOCK_HOLD_SECONDS` (the ladder's first step, 5 minutes since 3.7; a refused request raises a
-  `mola` protection error without touching the network), and the first request
-  after that closes the old session and starts a new anonymous visitor; cookies
-  saved before the last block are not restored after a restart.
+  `mola` protection error without touching the network), and after that the
+  same visitor, cookies included, continues (4.45.2). Starting a cookieless
+  visitor after every hold was captcha'd on the first request ten holds in a row
+  on 2026-12-06, so a block no longer retires the session or the saved cookies.
 - Challenge detection looks at validation forms/inputs, a Robot Check title
   or explicit instructions; script text alone is not a challenge.
 - Speed governor (since 3.7, `AmazonAccess.speed_factor`): a block wave doubles
