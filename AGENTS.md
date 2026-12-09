@@ -242,3 +242,8 @@ Documentation and deployment-tool-only changes do not require an add-on version 
   installed version/state are verified.
 - Relevant changelogs/DURUM.md entries record actual changes/checks briefly;
   avoid separate reports and redundant messages.
+
+## Devralma girişi
+
+- Kök [mimari](ARCHITECTURE.md), [durum](PROJECT_STATUS.md), [kararlar](DECISIONS.md), [kurulum](DEPLOYMENT.md) ve [sürüm dizini](CHANGELOG.md) kaynak ve canlı kanıta yönlendirir. Site ve arayüz davranışları için ayrıntılı mevcut sözleşmeler geçerlidir.
+- Bir belge devri çalışma zamanı değişikliği, site sorgusu, sepet eylemi veya kullanıcı verisi aktarımı yetkisi vermez. Başka depolar için kendi AGENTS ve yayın kuralları kullanılır.

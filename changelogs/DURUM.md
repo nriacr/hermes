@@ -5,6 +5,8 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-12-09 · Agent: Codex · Hermes kök devralma belgeleri hazırlandı. Kaynak 4.45.3 ve Supervisor 4.45.3 started doğrulandı. Belge değişikliği, runtime veya veri kurulumu yok.
+
 - 2026-11-29 · Agent: Claude · Hermes 4.45.0: standart arama kartlarına 3 dk tarama süresi seçeneği (Togg listesi değişmedi). 858 test geçti. Kaynak e57b4a0 canlı: sürüm 4.45.0 çalışıyor, sağlık ok, okuma çevrimleri hatasız sürüyor. Kurulum betiğinin son ölçüm adımı (ha-ws WebSocket) bu oturumdan bağlanamadığı için tamamlanmadı; tam yedek 5f621a87, geri dönüş sh tools/rollback_rpi.sh 5f621a87.
 
 - 2026-11-19 · Agent: Codex · Hermes 4.44.3 (e353bca) canlı. Kartın silent alanı Supervisor şemasında eksikti; eklendi. 858 test ve HA yapılandırma kontrolü başarılı. Canlıda aynı kart true/false kaydet-oku, ayar yükleme ve panel durumu doğrulandı; geçici tercih geri alındı. Günlük tam kapsamlı yedek 8fc154d3 (<36 saat) doğrulandı. Kod geri dönüşü prepare_code_rollback.sh 9b6191f.
