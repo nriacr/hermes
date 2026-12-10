@@ -27,8 +27,11 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(bot.target_prices("3000")[1], "2700")
 
     def test_small_prices_have_no_duplicates_or_targets_at_or_above_price(self):
-        self.assertEqual(bot.target_prices("100"), [])
-        self.assertEqual(bot.target_prices("151"), ["150", "100"])
+        self.assertEqual(bot.target_prices("100"), ["90", "80", "60"])
+        self.assertEqual(bot.target_prices("151"), ["150", "140", "130", "120", "100"])
+        self.assertEqual(bot.target_prices("80"), ["75", "70", "60", "50"])
+        self.assertEqual(bot.target_prices("15"), ["14", "13", "12", "9"])
+        self.assertEqual(bot.target_prices("1"), [])
         for value in ("", None, "NaN", "Infinity", "-10"):
             self.assertEqual(bot.target_prices(value), [])
 
@@ -224,6 +227,114 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.client.edit_message.side_effect = RuntimeError("network")
         await self.click("done")
         self.assertEqual(self.conversation.load()["step"], 1)
+
+    async def test_all_option_skips_variant_filter_and_enables_include_variations(self):
+        self.pending["variant_filter"] = "Renk=Siyah"
+        self.pending["size"] = "M"
+        await self.conversation.ask(self.pending)
+        await self.click("all")  # variant:Renk -> Tümü
+        await self.click("all")  # size -> Tümü
+        await self.click("pick1")  # priority -> 3 saat
+        pending = self.conversation.load()
+        self.assertEqual(pending["stage"], "target_price")
+        self.assertEqual(pending["base_price"], "3039")
+        with patch.object(bot.shared, "_quick_add_watch", return_value=bot.shared.QUICK_ADD_DONE) as add:
+            await self.click("price0")
+        add.assert_called_once_with(self.pending["url"], Decimal("2900"), "Ürün", "", "", "3h", include_variations=True)
+
+
+class CardManagementTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "bot.json"
+        self.summary_path = Path(self.temp.name) / "summary.json"
+        self.client = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(id=50)), edit_message=AsyncMock())
+        self.conversation = bot.Conversation(self.client, 7, state_path=self.path)
+        self.cards = [
+            {"id": f"card-{i}", "name": f"Ürün {i}", "target_price": 1000.0 + i * 100,
+             "priority": "15m", "active": i != 1, "silent": i == 2,
+             "url_1": f"https://www.trendyol.com/p-{i}"}
+            for i in range(9)
+        ] + [
+            {"id": "togg-1", "name": "T10X V2", "target_price": 1800000.0,
+             "priority": "15s", "active": True, "url_1": "https://www.togg.com.tr/t10x"}
+        ]
+        self.summary_path.write_text(json.dumps({
+            "rows": [
+                {"tracking_id": "card-0", "product_title": "Ürün 0", "product_url": "https://www.trendyol.com/p-0",
+                 "price": "1.250 TL"},
+                {"tracking_id": "togg-1", "product_title": "T10X V2", "product_url": "https://www.togg.com.tr/t10x",
+                 "price": "1.900.000 TL"},
+            ],
+            "stock_rows": [],
+        }))
+
+    def event(self, text="", data=None, message_id=60):
+        return SimpleNamespace(raw_text=text, sender_id=7, chat_id=7, is_private=True, message_id=message_id,
+                               data=data, reply=AsyncMock(), answer=AsyncMock())
+
+    async def test_list_command_paginates_and_opens_card_detail(self):
+        with (patch.object(bot, "read_options", return_value={"takip_edilenler": self.cards}),
+              patch.object(bot, "SUMMARY_PATH", self.summary_path)):
+            ev = self.event("/list")
+            await self.conversation.message(ev)
+            text, kwargs = ev.reply.call_args.args[0], ev.reply.call_args.kwargs
+            self.assertIn("10 kart · Sayfa 1/2", text)
+            self.assertEqual(len(kwargs["buttons"]), 9)  # 8 cards + pagination row
+            await self.conversation.callback(self.event(data=b"m:l:1"))
+            page2_text = self.client.edit_message.call_args.args[2]
+            self.assertIn("Sayfa 2/2", page2_text)
+            self.assertEqual(len(self.client.edit_message.call_args.kwargs["buttons"]), 3)  # 2 cards + prev
+            togg_tok = bot._card_token("togg-1")
+            await self.conversation.callback(self.event(data=f"m:c:{togg_tok}:1".encode()))
+            detail_text = self.client.edit_message.call_args.args[2]
+            detail_buttons = self.client.edit_message.call_args.kwargs["buttons"]
+            self.assertIn("T10X V2", detail_text)
+            self.assertIn("1.900.000 TL", detail_text)
+            self.assertEqual(len(detail_buttons[1]), 1)  # Togg hides mute button
+
+    async def test_card_toggle_active_and_silent_saves_options(self):
+        options = {"takip_edilenler": [dict(c) for c in self.cards], "interval_seconds": 60}
+        tok0 = bot._card_token("card-0")
+        togg_tok = bot._card_token("togg-1")
+        with (patch.object(bot, "read_options", return_value=options),
+              patch.object(bot.shared, "read_options", return_value=options),
+              patch.object(bot.shared, "save_options_and_restart") as save,
+              patch.object(bot, "SUMMARY_PATH", self.summary_path)):
+            await self.conversation.callback(self.event(data=f"m:t:{tok0}:0".encode()))
+            self.assertFalse(save.call_args.args[0]["takip_edilenler"][0]["active"])
+            self.assertEqual(save.call_args.args[0]["interval_seconds"], 60)
+            await self.conversation.callback(self.event(data=f"m:s:{tok0}:0".encode()))
+            self.assertTrue(save.call_args.args[0]["takip_edilenler"][0]["silent"])
+            togg_ev = self.event(data=f"m:s:{togg_tok}:1".encode())
+            await self.conversation.callback(togg_ev)
+            togg_ev.answer.assert_awaited_once_with("Togg kartı sessize alınamaz.", alert=True)
+
+    async def test_card_target_price_edit_via_button_and_manual_text_and_cancel(self):
+        options = {"takip_edilenler": [dict(c) for c in self.cards]}
+        tok0 = bot._card_token("card-0")
+        with (patch.object(bot, "read_options", return_value=options),
+              patch.object(bot.shared, "read_options", return_value=options),
+              patch.object(bot.shared, "save_options_and_restart") as save,
+              patch.object(bot, "SUMMARY_PATH", self.summary_path)):
+            await self.conversation.callback(self.event(data=f"m:p:{tok0}:0".encode(), message_id=77))
+            pending = self.conversation.load()
+            self.assertEqual(pending["stage"], "edit_price")
+            await self.conversation.callback(self.event(data=f"m:x:{tok0}:0".encode(), message_id=77))
+            self.assertIsNone(self.conversation.load())
+            await self.conversation.callback(self.event(data=f"m:p:{tok0}:0".encode(), message_id=77))
+            flow = self.conversation.load()["flow"]
+            await self.conversation.callback(self.event(data=f"m:pv:{flow}:0".encode(), message_id=77))
+            self.assertEqual(save.call_args.args[0]["takip_edilenler"][0]["target_price"], 1200.0)
+            self.assertIsNone(self.conversation.load())
+            await self.conversation.callback(self.event(data=f"m:p:{tok0}:0".encode(), message_id=78))
+            bad = self.event("abc")
+            await self.conversation.message(bad)
+            self.assertIn("sayı olarak yaz", bad.reply.call_args.args[0])
+            await self.conversation.message(self.event("950 TL"))
+            self.assertEqual(save.call_args.args[0]["takip_edilenler"][0]["target_price"], 950.0)
+            self.assertIsNone(self.conversation.load())
 
 
 class ListenerHardeningTests(unittest.TestCase):

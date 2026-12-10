@@ -8,16 +8,18 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, Optional
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 
 from .. import traffic
-from ..config import format_variant_filter, parse_variant_filter, read_options, watch_urls
+from ..config import format_variant_filter, options_with_defaults, parse_variant_filter, read_options, watch_urls
 from ..constants import (
     CARD_PRIORITIES,
     PRIORITY_LABELS,
+    SITE_TOGG,
     TELEGRAM_ERROR_EVENTS_PATH,
     TELEGRAM_LOGIN_STATE_PATH,
     TELEGRAM_QUICK_ADD_PATH,
@@ -603,14 +605,14 @@ QUICK_ADD_DONE = "Takip kaydı eklendi"
 
 
 def _quick_add_watch(url: str, target_price, name: str = "", size: str = "", variant_filter: str = "",
-                     priority: str = QUICK_ADD_PRIORITY) -> str:
+                     priority: str = QUICK_ADD_PRIORITY, include_variations: Optional[bool] = None) -> str:
     """Append a Saved Messages watch through the same options path as the UI."""
     with OPTIONS_LOCK:
-        return _quick_add_watch_locked(url, target_price, name, size, variant_filter, priority)
+        return _quick_add_watch_locked(url, target_price, name, size, variant_filter, priority, include_variations)
 
 
 def _quick_add_watch_locked(url: str, target_price, name: str, size: str = "", variant_filter: str = "",
-                            priority: str = QUICK_ADD_PRIORITY) -> str:
+                            priority: str = QUICK_ADD_PRIORITY, include_variations: Optional[bool] = None) -> str:
     options = read_options()
     watches = [dict(item) for item in options.get("takip_edilenler", []) if isinstance(item, dict)] \
         if isinstance(options.get("takip_edilenler"), list) else []
@@ -634,7 +636,7 @@ def _quick_add_watch_locked(url: str, target_price, name: str, size: str = "", v
         "id": uuid.uuid4().hex,
         "name": normalized_name,
         "target_price": float(target_price),
-        "include_variations": bool(variant_filter),
+        "include_variations": bool(variant_filter) if include_variations is None else bool(include_variations),
         "priority": chosen_priority,
         "official_seller_only": False,
         "active": True,
@@ -648,6 +650,43 @@ def _quick_add_watch_locked(url: str, target_price, name: str, size: str = "", v
     options["takip_edilenler"] = watches + [item]
     save_options_and_restart(options)
     return QUICK_ADD_DONE
+
+
+def _update_watch_card(card_id: str, **changes) -> tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Update a tracked card's target price, active status, or silent flag under OPTIONS_LOCK."""
+    with OPTIONS_LOCK:
+        options = options_with_defaults(read_options())
+        watches = [dict(item) for item in options.get("takip_edilenler", []) if isinstance(item, dict)]
+        target_index = next((idx for idx, item in enumerate(watches) if str(item.get("id") or "") == str(card_id)), None)
+        if target_index is None:
+            return False, "Kart bulunamadı.", None
+        card = dict(watches[target_index])
+        if "target_price" in changes:
+            try:
+                price = Decimal(str(changes["target_price"]))
+            except InvalidOperation:
+                return False, "Geçersiz hedef fiyat.", None
+            if not price.is_finite() or price <= 0:
+                return False, "Hedef fiyat sıfırdan büyük olmalı.", None
+            card["target_price"] = float(price)
+        if "active" in changes:
+            card["active"] = bool(changes["active"])
+        if "silent" in changes:
+            silent_value = bool(changes["silent"])
+            urls = watch_urls(card)
+            site = ""
+            if urls:
+                try:
+                    site = detect_site_from_url(urls[0])
+                except Exception:  # noqa: BLE001
+                    site = ""
+            if site == SITE_TOGG and silent_value:
+                return False, "Togg kartı sessize alınamaz.", None
+            card["silent"] = silent_value
+        watches[target_index] = card
+        options["takip_edilenler"] = watches
+        save_options_and_restart(options)
+        return True, "ok", card
 
 
 def _latest_pending(event, pending_items: Iterable[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

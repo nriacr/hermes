@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.46.0
+
+- Telegram Bot kart yönetimi (`/list` ve `/kartlar`): Mevcut takip kartlarını sayfalı liste halinde görme, tek dokunuşla duraklatma/devam ettirme, sessize alma/sesi açma ve önerilen veya elle girilen yeni hedef fiyata güncelleme eklendi.
+- Telegram Bot `"Tümü (filtreleme)"` ve akıllı hedef önerileri: Renk ve beden adımlarına filtrelemeden tüm seçenekleri izleme düğmesi eklendi; 500 TL altındaki ürünlerde 50 TL yerine 10 TL / 5 TL / 1 TL adımlı akıllı hedef fiyat önerileri sunulmaya başlandı.
+
 ## 4.45.8
 
 - Telegram bot ve dinleyici düzeltmeleri: Bot sohbetine arama linki paylaşıldığında oluşan `KeyError` hatası giderildi ve tarama aralığı seçimiyle ekleme sağlandı; Togg linklerinde 10 sn–5 dk aralıklarının görünmesi ve korunması sağlandı; bir link incelenirken bot düğmelerinin dakikalarca kilitlenmesi önlendi ve yeni link atıldığında eski incelemenin yeni seçimi ezmesi engellendi; eski/süresi dolmuş Kayıtlı Mesajlar anketlerinin her 3 saniyede bir diski boşuna okuması durduruldu; kanal mesajlarında her mesajda diske durum/önbellek yazma yükü azaltıldı.
