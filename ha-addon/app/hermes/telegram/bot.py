@@ -66,6 +66,7 @@ class Conversation:
     def __init__(self, client, owner_id, providers=None, state_path=STATE_PATH):
         self.client, self.owner_id, self.providers, self.state_path = client, owner_id, providers, state_path
         self.lock = asyncio.Lock()
+        self._inspect_seq = 0
 
     def load(self):
         payload = load_json(self.state_path, {})
@@ -86,7 +87,8 @@ class Conversation:
                     for index, value in enumerate(pending["targets"])]
             rows.append([button("✍️ Kendim fiyat gireceğim", "manual")])
             return rows
-        group = pending["groups"][pending["step"]]
+        groups = pending.get("groups") or []
+        group = groups[pending["step"]]
         page = pending.get("page", 0)
         values = group["values"]
         selected = pending.get("selected") or []
@@ -112,14 +114,16 @@ class Conversation:
             basis = f"\nSeçili ürünlerin en düşük güncel fiyatı: {format_tl(price, with_currency=True)}." if price else ""
             return ("Hermes: Hangi fiyata düşünce haber vereyim?" + basis
                     + "\nTek bir hedef seç veya kendi fiyatını mesaj olarak yaz.")
-        group = pending["groups"][pending["step"]]
+        groups = pending.get("groups") or []
+        group = groups[pending["step"]]
         text = "Tek seçenek seç." if group["key"] in shared.SINGLE_CHOICE_KEYS else "Bir veya birden fazla seçenek işaretle, sonra Seçimi tamamla'ya bas."
         return f"Hermes: {group['title']}\n{text}"
 
     async def ask(self, pending):
         pending["page"] = 0
         pending["selected"] = []
-        if pending["step"] < len(pending["groups"]):
+        groups = pending.get("groups") or []
+        if pending["step"] < len(groups):
             pending["stage"] = "choices"
         else:
             pending["stage"] = "target_price"
@@ -142,14 +146,15 @@ class Conversation:
                                          card["variant_filter"], card["priority"])
         # Persistence succeeded (or duplicate was rejected). Old callbacks cannot create another card.
         self.save(None)
-        try:
-            await self.client.edit_message(self.owner_id, pending["message_id"], buttons=None)
-        except Exception:
-            shared.log("Telegram bot eski hedef düğmeleri temizlenemedi; kayıt sonucu korunuyor.")
+        if pending.get("message_id") is not None:
+            try:
+                await self.client.edit_message(self.owner_id, pending["message_id"], buttons=None)
+            except Exception:
+                shared.log("Telegram bot eski hedef düğmeleri temizlenemedi; kayıt sonucu korunuyor.")
         if result == shared.QUICK_ADD_DONE:
             text = (f"Hermes: ✅ {result}: {card['name'] or 'ürün'}. Hedef fiyat: {format_tl(price, with_currency=True)}."
                     f"\nSeçim: {shared._choice_text(card) or 'Varyant seçimi yok'}."
-                    f" Tarama: {PRIORITY_LABELS[card['priority']]}.")
+                    f" Tarama: {PRIORITY_LABELS.get(card['priority'], card['priority'])}.")
             shared.log("Telegram bot hızlı ekleme tamamlandı.")
         else:
             text = f"Hermes: Takip eklenmedi. {result}"
@@ -158,31 +163,43 @@ class Conversation:
     async def message(self, event):
         if not authorized(event, self.owner_id):
             return
-        async with self.lock:
-            text = (event.raw_text or "").strip()
-            if text in {"/start", "/help"}:
-                await event.reply("Hermes: Ürün bağlantısını buraya paylaş. Renk ve bedeni çoklu, hedef fiyatı tekli seçebilirsin. "
-                                  "Yeni bağlantı paylaşarak yeni seçim başlatabilirsin.")
+        text = (event.raw_text or "").strip()
+        if text in {"/start", "/help"}:
+            await event.reply("Hermes: Ürün bağlantısını buraya paylaş. Renk ve bedeni çoklu, hedef fiyatı tekli seçebilirsin. "
+                              "Yeni bağlantı paylaşarak yeni seçim başlatabilirsin.")
+            return
+        if shared.URL_PATTERN.search(text):
+            self._inspect_seq += 1
+            my_seq = self._inspect_seq
+            # Reuse the exact Pi provider path used by Saved Messages and the settings page.
+            prompt = await event.reply("Hermes: bağlantı çözülüyor, ürün ve seçenekler kontrol ediliyor…")
+            url = await asyncio.to_thread(shared._extract_supported_url, text)
+            if not url:
+                url = await shared._preview_url(event)
+            if not url:
+                await prompt.edit("Hermes: Desteklenen bir ürün bağlantısına ulaşılamadı; takip eklenmedi.")
                 return
-            pending = self.load()
-            if shared.URL_PATTERN.search(text):
-                # Reuse the exact Pi provider path used by Saved Messages and the settings page.
-                prompt = await event.reply("Hermes: bağlantı çözülüyor, ürün ve seçenekler kontrol ediliyor…")
-                url = await asyncio.to_thread(shared._extract_supported_url, text)
-                if not url:
-                    url = await shared._preview_url(event)
-                if not url:
-                    await prompt.edit("Hermes: Desteklenen bir ürün bağlantısına ulaşılamadı; takip eklenmedi.")
+            card = await asyncio.to_thread(shared._quick_add_card, url, self.providers)
+            if card.get("error"):
+                await prompt.edit(f"Hermes: {card['error']}. Takip eklenmedi.")
+                return
+            async with self.lock:
+                if my_seq != self._inspect_seq:
+                    await prompt.edit("Hermes: Yeni bağlantı paylaşıldığı için bu kontrol iptal edildi.")
                     return
-                card = await asyncio.to_thread(shared._quick_add_card, url, self.providers)
-                if card.get("error"):
-                    await prompt.edit(f"Hermes: {card['error']}. Takip eklenmedi.")
-                    return
+                old_pending = self.load()
+                if old_pending and old_pending.get("message_id") is not None:
+                    try:
+                        await self.client.edit_message(self.owner_id, old_pending["message_id"], buttons=None)
+                    except Exception:
+                        pass
                 pending = {**card, "flow": uuid.uuid4().hex[:12], "step": 0, "choices": {}, "url": url,
                            "created_at": local_now().isoformat()}
                 await prompt.edit(f"Hermes: {card.get('title') or 'Ürün'}")
                 await self.ask(pending)
                 return
+        async with self.lock:
+            pending = self.load()
             if pending and pending["stage"] == "target_price":
                 price = shared._parse_target_price(text)
                 if price is None:
@@ -216,7 +233,11 @@ class Conversation:
                 else:
                     await event.answer("Geçersiz seçim.")
                 return
-            group = pending["groups"][pending["step"]]
+            groups = pending.get("groups") or []
+            if pending["step"] >= len(groups):
+                await event.answer("Bu seçim artık geçerli değil. Son soruyu kullan.")
+                return
+            group = groups[pending["step"]]
             if action.startswith("pick") and action[4:].isdigit() and int(action[4:]) < len(group["values"]):
                 value = group["values"][int(action[4:])]
                 if group["key"] in shared.SINGLE_CHOICE_KEYS:
@@ -227,8 +248,13 @@ class Conversation:
                 else:
                     pending["selected"].append(value)
             elif action in {"prev", "next"}:
-                last_page = (len(group["values"]) - 1) // PAGE_SIZE
-                pending["page"] = max(0, min(last_page, pending["page"] + (1 if action == "next" else -1)))
+                last_page = max(0, (len(group["values"]) - 1) // PAGE_SIZE)
+                current_page = pending.get("page", 0)
+                new_page = max(0, min(last_page, current_page + (1 if action == "next" else -1)))
+                if new_page == current_page:
+                    await event.answer()
+                    return
+                pending["page"] = new_page
             elif action != "done":
                 await event.answer("Geçersiz seçim.")
                 return
@@ -238,14 +264,21 @@ class Conversation:
                     return
                 pending["choices"][group["key"]] = pending["selected"]
                 await event.answer()
-                await self.client.edit_message(self.owner_id, pending["message_id"],
-                                               f"Hermes: {group['title']}: {', '.join(pending['selected'])}", buttons=None)
+                try:
+                    await self.client.edit_message(self.owner_id, pending["message_id"],
+                                                   f"Hermes: {group['title']}: {', '.join(pending['selected'])}", buttons=None)
+                except Exception:
+                    shared.log("Telegram bot önceki adım özeti güncellenemedi; sonraki adıma geçiliyor.")
                 pending["step"] += 1
                 await self.ask(pending)
                 return
             self.save(pending)
             await event.answer()
-            await self.client.edit_message(self.owner_id, pending["message_id"], buttons=self.keyboard(pending))
+            try:
+                await self.client.edit_message(self.owner_id, pending["message_id"], buttons=self.keyboard(pending))
+            except Exception as exc:
+                if type(exc).__name__ != "MessageNotModifiedError":
+                    raise
 
 
 async def run_bot(config, owner_id, providers=None):
@@ -263,14 +296,20 @@ async def run_bot(config, owner_id, providers=None):
                 except Exception as exc:
                     shared.record_telegram_error(f"Bot mesajı işlenemedi: {type(exc).__name__}", "Telegram bot")
                     if authorized(event, owner_id):
-                        await event.reply("Hermes: İşlem tamamlanamadı. Son soruyu yeniden dene veya bağlantıyı tekrar paylaş.")
+                        try:
+                            await event.reply("Hermes: İşlem tamamlanamadı. Son soruyu yeniden dene veya bağlantıyı tekrar paylaş.")
+                        except Exception:
+                            pass
 
             async def on_callback(event):
                 try:
                     await conversation.callback(event)
                 except Exception as exc:
                     shared.record_telegram_error(f"Bot seçimi işlenemedi: {type(exc).__name__}", "Telegram bot")
-                    await event.answer("İşlem tamamlanamadı. Son soruyu yeniden dene.", alert=True)
+                    try:
+                        await event.answer("İşlem tamamlanamadı. Son soruyu yeniden dene.", alert=True)
+                    except Exception:
+                        pass
 
             client.add_event_handler(on_message, events.NewMessage(incoming=True))
             client.add_event_handler(on_callback, events.CallbackQuery())
@@ -284,5 +323,8 @@ async def run_bot(config, owner_id, providers=None):
             shared._update_status(telegram_bot_state="Bağlanamadı")
             shared.record_telegram_error(f"Bot bağlantısı kurulamadı: {type(exc).__name__}. Bot anahtarını kontrol et.", "Telegram bot")
         finally:
-            await client.disconnect()
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
         await asyncio.sleep(shared.RECONNECT_DELAY_SECONDS)

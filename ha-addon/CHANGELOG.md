@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.45.8
+
+- Telegram bot ve dinleyici düzeltmeleri: Bot sohbetine arama linki paylaşıldığında oluşan `KeyError` hatası giderildi ve tarama aralığı seçimiyle ekleme sağlandı; Togg linklerinde 10 sn–5 dk aralıklarının görünmesi ve korunması sağlandı; bir link incelenirken bot düğmelerinin dakikalarca kilitlenmesi önlendi ve yeni link atıldığında eski incelemenin yeni seçimi ezmesi engellendi; eski/süresi dolmuş Kayıtlı Mesajlar anketlerinin her 3 saniyede bir diski boşuna okuması durduruldu; kanal mesajlarında her mesajda diske durum/önbellek yazma yükü azaltıldı.
+- Telegram güvenlik ve kararlılık: Sadece bot açıkken dinleme filtresinin tüm sohbetlere yayılmasını önleyen koruma eklendi; kısa link yönlendirmelerinde IPv4-eşlemeli IPv6 ve standart dışı port engelleri güçlendirildi; Telegram hata kayıtlarında gizli anahtarların maskelenmesi, boş anahtar kelimelerin yok sayılması, `MessageNotModifiedError`/önizleme hatalarının akışı bozmaması ve kapanışta arka plan görevlerinin temiz kapatılması sağlandı.
+
 ## 4.45.7
 
 - Raspberry Pi 4 / SSD ve İstatistik hızlandırması: İstatistikler sayfasındaki 90 günlük çevrim taraması tek satırlık hızlı okumayla değiştirildi, okuma geçmişi tek seferde toplu okunur hale getirildi, sorun geçmişi okuması yazma kilidini beklemeyecek şekilde ayrıldı ve başlangıçta iki dönem arka arkaya hazırlanarak çakışması önlendi; SQLite için RAM geçici alanı, önbellek/WAL sınırı ve eksik indeksler eklendi; gereksiz SSD silme yazmaları azaltıldı.

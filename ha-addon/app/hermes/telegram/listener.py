@@ -5,6 +5,7 @@ import ipaddress
 import re
 import socket
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, Optional
@@ -24,8 +25,10 @@ from ..constants import (
     TELEGRAM_SESSION_PATH,
     TELEGRAM_STATUS_HEARTBEAT_SECONDS,
     TELEGRAM_STATUS_PATH,
+    site_priorities,
+    site_priority,
 )
-from ..logging_utils import log
+from ..logging_utils import log, redact
 from ..models import HermesConfig, TelegramConfig
 from ..notifier import Pushover
 from ..storage import file_lock, load_json, save_json
@@ -141,13 +144,14 @@ def _prune_error_events(events_payload: Iterable[Dict[str, Any]]) -> list:
 
 
 def record_telegram_error(message: Any, context: str = "Telegram") -> None:
+    safe_message = redact(str(message))
     with file_lock(TELEGRAM_ERROR_EVENTS_PATH):
         payload = load_json(TELEGRAM_ERROR_EVENTS_PATH, [])
         events_payload = _prune_error_events(payload if isinstance(payload, list) else [])
-        events_payload.append({"created_at": local_now().isoformat(), "context": context, "message": str(message)})
+        events_payload.append({"created_at": local_now().isoformat(), "context": context, "message": safe_message})
         save_json(TELEGRAM_ERROR_EVENTS_PATH, events_payload)
-    _update_status(last_error=str(message), telegram_state="Hata")
-    log(f"Telegram hata: {context} | {message}")
+    _update_status(last_error=safe_message, telegram_state="Hata")
+    log(f"Telegram hata: {context} | {safe_message}")
 
 
 def prune_error_events() -> int:
@@ -198,14 +202,21 @@ def _is_public_address(host: str) -> bool:
             ip = ipaddress.ip_address(address.split("%", 1)[0])
         except ValueError:
             return False
-        if not ip.is_global or ip.is_multicast:
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
             return False
     return True
 
 
 def _public_http_url(url: str) -> bool:
     parsed_url = urlparse(url)
-    return parsed_url.scheme in {"http", "https"} and bool(parsed_url.hostname) and _is_public_address(parsed_url.hostname)
+    try:
+        port = parsed_url.port
+    except ValueError:
+        return False
+    return (parsed_url.scheme in {"http", "https"} and bool(parsed_url.hostname)
+            and port in {None, 80, 443} and _is_public_address(parsed_url.hostname))
 
 
 def _resolve_shared_url(url: str) -> str:
@@ -219,9 +230,11 @@ def _resolve_shared_url(url: str) -> str:
                 log("Telegram kısa bağlantısı genel olmayan bir adrese yönleniyor; reddedildi.")
                 return ""
             response = requests.get(current, headers=build_headers(current), timeout=15, allow_redirects=False, stream=True)
-            traffic.count_requests(response, "telegram")
-            location = response.headers.get("Location") if response.is_redirect else ""
-            response.close()
+            try:
+                traffic.count_requests(response, "telegram")
+                location = response.headers.get("Location") if response.is_redirect else ""
+            finally:
+                response.close()
             if not location:
                 detect_site_from_url(current)
                 return current
@@ -271,7 +284,10 @@ async def _preview_url(event) -> str:
         client = getattr(event, "client", None)
         if client is None:
             break
-        message = await client.get_messages(event.chat_id, ids=event.id)
+        try:
+            message = await client.get_messages(event.chat_id, ids=event.id)
+        except Exception:  # noqa: BLE001
+            break
     log(f"Telegram önizlemesinde desteklenen adres yok: {type(webpage).__name__} {getattr(webpage, 'url', '')}")
     return ""
 
@@ -334,6 +350,17 @@ def _quick_add_search_name(url: str) -> str:
     return ""
 
 
+def _priority_group(site: Optional[str] = None, priorities=None) -> Dict[str, Any]:
+    if isinstance(priorities, (list, tuple)) and priorities:
+        values = [str(item[1]) for item in priorities if isinstance(item, (list, tuple)) and len(item) >= 2 and item[1]]
+    else:
+        values = []
+    if not values:
+        keys = site_priorities(site) if site else CARD_PRIORITIES
+        values = [PRIORITY_LABELS[key] for key in keys]
+    return {"key": "priority", "title": "Tarama aralığı", "values": values, "out": [], "chosen": []}
+
+
 def _quick_add_card(url: str, providers=None) -> Dict[str, Any]:
     """Read the link like the new card's Kontrol et and keep the choices the link itself names."""
     from ..providers.registry import ProviderSet
@@ -346,12 +373,14 @@ def _quick_add_card(url: str, providers=None) -> Dict[str, Any]:
         name = _quick_add_search_name(url)
         if not name:
             return {"error": "Arama bağlantısındaki ürün adı çözümlenemedi"}
-        return {"title": name, "name": name, "size": "", "variant_filter": ""}
+        return {"title": name, "name": name, "size": "", "variant_filter": "",
+                "groups": [_priority_group(result.get("site"), result.get("priorities"))], "prices": []}
     options = set(result.get("options") or [])
     dimensions = result.get("dimensions") or {}
     defaults = result.get("defaults") or {}
     title = str(result.get("title") or "").strip()
-    groups = _choice_groups(options, dimensions, defaults, result.get("variants") or [])
+    groups = _choice_groups(options, dimensions, defaults, result.get("variants") or [],
+                            site=result.get("site"), priorities=result.get("priorities"))
     # A model site (Togg) names the card after the model, as the new card does.
     name = ((defaults.get("Model") or [""])[0] if "model" in options else title).strip()
     size = ""
@@ -370,7 +399,7 @@ def _quick_add_card(url: str, providers=None) -> Dict[str, Any]:
             "groups": groups, "prices": result.get("variant_prices") or []}
 
 
-def _choice_groups(options, dimensions, defaults, variants) -> list:
+def _choice_groups(options, dimensions, defaults, variants, site: Optional[str] = None, priorities=None) -> list:
     """The new card's choice boxes, as poll groups: sizes, variant values and models with two or more values."""
     in_stock = {value for item in variants if item.get("in_stock") for value in (item.get("attributes") or {}).values()}
     every = {value for item in variants for value in (item.get("attributes") or {}).values()}
@@ -390,8 +419,7 @@ def _choice_groups(options, dimensions, defaults, variants) -> list:
             continue
         groups.append({"key": key, "title": dimension, "values": values, "out": [value for value in values if value in out],
                        "chosen": [value for value in defaults.get(dimension) or [] if value in values]})
-    groups.append({"key": "priority", "title": "Tarama aralığı",
-                   "values": [PRIORITY_LABELS[key] for key in CARD_PRIORITIES], "out": [], "chosen": []})
+    groups.append(_priority_group(site, priorities))
     return groups
 
 
@@ -486,10 +514,14 @@ async def _handle_poll_vote(client, update) -> bool:
     """A vote update for the current choice poll: confirm it and move to the next question."""
     payload = _load_quick_adds()
     pending_items = _prune_pending_quick_adds(payload["pending"])
+    pruned = len(pending_items) != len(payload["pending"])
     poll_id = getattr(update, "poll_id", None)
     pending = next((item for item in pending_items if item.get("stage") == "poll"
                     and (item.get("current") or {}).get("poll_id") == poll_id), None)
     if pending is None:
+        if pruned:
+            payload["pending"] = pending_items
+            save_json(TELEGRAM_QUICK_ADD_PATH, payload)
         return False
     picked = _chosen_values(getattr(update, "results", None), pending["current"]["values"])
     if not picked:
@@ -498,6 +530,9 @@ async def _handle_poll_vote(client, update) -> bool:
         except Exception as exc:  # noqa: BLE001
             log(f"Telegram seçenek anketi okunamadı: {exc}")
     if not picked:
+        if pruned:
+            payload["pending"] = pending_items
+            save_json(TELEGRAM_QUICK_ADD_PATH, payload)
         return False
     await _advance(client, pending, picked)
     payload["pending"] = pending_items
@@ -509,6 +544,7 @@ async def _check_open_polls(client) -> bool:
     """Telegram does not always send this session a vote made on the phone, so the open poll is read directly."""
     payload = _load_quick_adds()
     pending_items = _prune_pending_quick_adds(payload["pending"])
+    pruned = len(pending_items) != len(payload["pending"])
     advanced = False
     for pending in [item for item in pending_items if item.get("stage") == "poll" and item.get("current")]:
         try:
@@ -519,7 +555,7 @@ async def _check_open_polls(client) -> bool:
         if picked:
             await _advance(client, pending, picked)
             advanced = True
-    if advanced:
+    if advanced or pruned:
         payload["pending"] = pending_items
         save_json(TELEGRAM_QUICK_ADD_PATH, payload)
     return advanced
@@ -529,7 +565,8 @@ async def _watch_open_polls(client, lock: asyncio.Lock) -> None:
     while True:
         await asyncio.sleep(POLL_CHECK_SECONDS)
         try:
-            if any(item.get("stage") == "poll" for item in _load_quick_adds()["pending"]):
+            pending = (await asyncio.to_thread(_load_quick_adds))["pending"]
+            if any(item.get("stage") == "poll" for item in pending):
                 async with lock:  # the vote update and this check never answer one poll twice
                     await _check_open_polls(client)
         except Exception as exc:  # noqa: BLE001
@@ -585,13 +622,20 @@ def _quick_add_watch_locked(url: str, target_price, name: str, size: str = "", v
         normalized_name = _quick_add_search_name(normalized_url)
         if not normalized_name:
             return "Arama bağlantısındaki ürün adı çözümlenemedi. Bağlantıyı Hermes Ayarlar ekranından ekle."
+    try:
+        site = detect_site_from_url(normalized_url)
+    except Exception:  # noqa: BLE001
+        site = None
+    chosen_priority = priority if priority in PRIORITY_LABELS else QUICK_ADD_PRIORITY
+    if site:
+        chosen_priority = site_priority(chosen_priority, site)
     # The same card the settings page saves for a new watch.
     item: Dict[str, Any] = {
         "id": uuid.uuid4().hex,
         "name": normalized_name,
         "target_price": float(target_price),
         "include_variations": bool(variant_filter),
-        "priority": priority if priority in PRIORITY_LABELS else QUICK_ADD_PRIORITY,
+        "priority": chosen_priority,
         "official_seller_only": False,
         "active": True,
     }
@@ -612,61 +656,72 @@ def _latest_pending(event, pending_items: Iterable[Dict[str, Any]]) -> Optional[
     return waiting[-1] if waiting else None
 
 
-async def _handle_saved_message_quick_add(event, providers=None) -> bool:
+class _NoopLock:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+
+async def _handle_saved_message_quick_add(event, providers=None, lock: Optional[asyncio.Lock] = None) -> bool:
     """Run the short Saved Messages conversation for adding a Hermes watch."""
     text = (event.raw_text or "").strip()
     if text.startswith(BOT_PREFIX):
         return True  # Hermes's own answers in Saved Messages
-    payload = _load_quick_adds()
-    pending_items = _prune_pending_quick_adds(payload["pending"])
-    pending = _pending_for_reply(event, pending_items)
-    if pending is None and _reply_to_message_id(event) is None and PRICE_ONLY_PATTERN.match(text):
-        pending = _latest_pending(event, pending_items)
+    active_lock = lock if lock is not None else _NoopLock()
+    async with active_lock:
+        payload = _load_quick_adds()
+        pending_items = _prune_pending_quick_adds(payload["pending"])
+        pruned = len(pending_items) != len(payload["pending"])
+        pending = _pending_for_reply(event, pending_items)
+        if pending is None and _reply_to_message_id(event) is None and PRICE_ONLY_PATTERN.match(text):
+            pending = _latest_pending(event, pending_items)
 
-    if pending and pending.get("stage") == "poll":
-        await event.reply("Hermes: Önce açık anketteki seçimini gönder; hedef fiyatı bütün sorulardan sonra soracağım.")
-        return True
+        if pending and pending.get("stage") == "poll":
+            if pruned:
+                payload["pending"] = pending_items
+                save_json(TELEGRAM_QUICK_ADD_PATH, payload)
+            await event.reply("Hermes: Önce açık anketteki seçimini gönder; hedef fiyatı bütün sorulardan sonra soracağım.")
+            return True
 
-    if pending and pending.get("stage") == "target_price":
-        target_price = _parse_target_price(text)
-        if target_price is None:
-            await event.reply("Hermes: hedef fiyatı sayı olarak yaz.")
+        if pending and pending.get("stage") == "target_price":
+            target_price = _parse_target_price(text)
+            if target_price is None:
+                await event.reply("Hermes: hedef fiyatı sayı olarak yaz.")
+                payload["pending"] = pending_items
+                save_json(TELEGRAM_QUICK_ADD_PATH, payload)
+                return True
+            pending.update(_apply_poll_choices(pending, pending.get("choices") or {}))
+            result = _quick_add_watch(str(pending["url"]), target_price, pending["name"], pending["size"], pending["variant_filter"],
+                                      pending["priority"])
+            pending_items.remove(pending)
             payload["pending"] = pending_items
             save_json(TELEGRAM_QUICK_ADD_PATH, payload)
+            if result == QUICK_ADD_DONE:
+                choice = _choice_text(pending)
+                await event.reply(
+                    f"Hermes: ✅ {result}: {pending['name'] or 'ürün'}. Hedef fiyat: {format_tl(target_price, with_currency=True)}."
+                    + (f" Seçim: {choice}." if choice else "")
+                    + f" Tarama: {PRIORITY_LABELS.get(pending['priority'], pending['priority'])}."
+                )
+                log(f"Telegram Kayıtlı Mesajlar ile takip eklendi: {pending['url']}")
+            else:
+                await event.reply(f"Hermes: ❌ Takip eklenmedi. {result}")
             return True
-        pending.update(_apply_poll_choices(pending, pending.get("choices") or {}))
-        result = _quick_add_watch(str(pending["url"]), target_price, pending["name"], pending["size"], pending["variant_filter"],
-                                  pending["priority"])
-        pending_items.remove(pending)
-        payload["pending"] = pending_items
-        save_json(TELEGRAM_QUICK_ADD_PATH, payload)
-        if result == QUICK_ADD_DONE:
-            choice = _choice_text(pending)
-            await event.reply(
-                f"Hermes: ✅ {result}: {pending['name'] or 'ürün'}. Hedef fiyat: {format_tl(target_price, with_currency=True)}."
-                + (f" Seçim: {choice}." if choice else "")
-                + f" Tarama: {PRIORITY_LABELS.get(pending['priority'], pending['priority'])}."
-            )
-            log(f"Telegram Kayıtlı Mesajlar ile takip eklendi: {pending['url']}")
-        else:
-            await event.reply(f"Hermes: ❌ Takip eklenmedi. {result}")
-        return True
+        if pruned:
+            payload["pending"] = pending_items
+            save_json(TELEGRAM_QUICK_ADD_PATH, payload)
 
     if not URL_PATTERN.search(text):
         return False
     prompt = await event.reply("Hermes: bağlantı çözülüyor, ürün ve seçenekler kontrol ediliyor…")
     url = await asyncio.to_thread(_extract_supported_url, text)
-    if not url and URL_PATTERN.search(text):
-        url = await _preview_url(event)
-        if not url:
-            payload["pending"] = pending_items
-            save_json(TELEGRAM_QUICK_ADD_PATH, payload)
-            await prompt.edit("Hermes: bu bağlantıdan desteklenen bir ürün sayfasına ulaşılamadı; takip eklenmedi.")
-            return True
     if not url:
-        payload["pending"] = pending_items
-        save_json(TELEGRAM_QUICK_ADD_PATH, payload)
-        return False
+        url = await _preview_url(event)
+    if not url:
+        await prompt.edit("Hermes: bu bağlantıdan desteklenen bir ürün sayfasına ulaşılamadı; takip eklenmedi.")
+        return True
     log("Telegram paylaşım bağlantısı çözüldü: " + urlparse(url)._replace(query="", fragment="").geturl())
     card = await asyncio.to_thread(_quick_add_card, url, providers)
     if card.get("error"):
@@ -689,11 +744,12 @@ async def _handle_saved_message_quick_add(event, providers=None) -> bool:
         "created_at": local_now().isoformat(),
     }
     await _ask_next(event.client, pending)
-    payload = _load_quick_adds()  # the page read can take minutes; keep answers saved meanwhile
-    pending_items = _prune_pending_quick_adds(payload["pending"])
-    pending_items.append(pending)
-    payload["pending"] = pending_items
-    save_json(TELEGRAM_QUICK_ADD_PATH, payload)
+    async with active_lock:
+        payload = _load_quick_adds()  # the page read can take minutes; keep answers saved meanwhile
+        pending_items = _prune_pending_quick_adds(payload["pending"])
+        pending_items.append(pending)
+        payload["pending"] = pending_items
+        save_json(TELEGRAM_QUICK_ADD_PATH, payload)
     log(f"Telegram Kayıtlı Mesajlar bağlantısı algılandı: {url}")
     return True
 
@@ -703,12 +759,16 @@ async def _handle_saved_message_quick_add(event, providers=None) -> bool:
 
 def _matching_keyword(message_text: str, keywords: Iterable[str]) -> Optional[str]:
     normalized_message = normalize_offer_text(message_text)
-    return next((keyword for keyword in keywords if normalize_offer_text(keyword) in normalized_message), None)
+    for keyword in keywords:
+        needle = normalize_offer_text(keyword)
+        if needle and needle in normalized_message:
+            return keyword
+    return None
 
 
 def _has_exclude_keyword(message_text: str, exclude_keywords: Iterable[str]) -> bool:
     normalized_message = normalize_offer_text(message_text)
-    return any(normalize_offer_text(keyword) in normalized_message for keyword in exclude_keywords)
+    return any((needle := normalize_offer_text(keyword)) and needle in normalized_message for keyword in exclude_keywords)
 
 
 def _telegram_message_link(event) -> str:
@@ -825,46 +885,65 @@ async def _listen(config: HermesConfig, notifier: Pushover, providers=None) -> N
             raise WaitingForUser()
 
         poll_lock = asyncio.Lock()
+        raw_seen = load_json(TELEGRAM_SEEN_MESSAGES_PATH, {})
+        seen_cache: Dict[str, str] = dict(raw_seen) if isinstance(raw_seen, dict) else {}
+        in_flight: set[str] = set()
+        last_status_at = 0.0
+
+        def remember_seen(key: str) -> None:
+            _first_time_seen(key)
+            seen_cache[key] = _now_text()
+            while len(seen_cache) > MAX_SEEN_MESSAGES:
+                seen_cache.pop(next(iter(seen_cache)))
 
         async def handle_message(event) -> None:
+            nonlocal last_status_at
             text = event.raw_text or ""
-            _update_status(last_check=_now_text(), telegram_state="Dinleniyor")
-            if _message_key(event) in load_json(TELEGRAM_SEEN_MESSAGES_PATH, {}):
+            now_mono = time.monotonic()
+            if now_mono - last_status_at >= 60:
+                _update_status(last_check=_now_text(), telegram_state="Dinleniyor")
+                last_status_at = now_mono
+            key = _message_key(event)
+            if key in seen_cache or key in in_flight:
                 return
-            if saved_messages_chat is not None and str(getattr(event, "chat_id", "")) == str(getattr(saved_messages_chat, "id", "")):
-                # Only messages the user writes in Saved Messages start or answer a flow.
-                if getattr(event, "out", False):
-                    try:
-                        async with poll_lock:
-                            await _handle_saved_message_quick_add(event, providers)
-                        _first_time_seen(_message_key(event))
-                    except Exception as exc:  # noqa: BLE001
-                        record_telegram_error(f"Kayıtlı Mesajlar ile takip eklenemedi: {exc}", "Telegram hızlı ekleme")
-                        try:
-                            await event.reply(f"Hermes: ❌ Takip eklenmedi: {exc}")
-                        except Exception:  # noqa: BLE001
-                            pass
-                return
-            if _is_flame_message(event):
-                try:
-                    await _send_flame_notification(notifier, event, _channel_label(event))
-                    _first_time_seen(_message_key(event))
-                except Exception as exc:  # noqa: BLE001
-                    record_telegram_error(f"Alev bildirimi gönderilemedi: {exc}", "Telegram bildirim")
-                return
-            keyword = _matching_keyword(text, telegram_config.keywords)
-            if not keyword:
-                return
-            if _has_exclude_keyword(text, telegram_config.exclude_keywords):
-                log(f"Telegram mesajı exclude keyword nedeniyle atlandı: kanal={_channel_label(event)} | keyword={keyword}")
-                return
+            in_flight.add(key)
             try:
-                _send_keyword_notification(notifier, event, _channel_label(event), keyword, text)
-                _first_time_seen(_message_key(event))
-            except Exception as exc:  # noqa: BLE001
-                record_telegram_error(f"Pushover bildirimi gönderilemedi: {exc}", "Telegram bildirim")
+                if saved_messages_chat is not None and str(getattr(event, "chat_id", "")) == str(getattr(saved_messages_chat, "id", "")):
+                    # Only messages the user writes in Saved Messages start or answer a flow.
+                    if getattr(event, "out", False):
+                        try:
+                            await _handle_saved_message_quick_add(event, providers, lock=poll_lock)
+                            remember_seen(key)
+                        except Exception as exc:  # noqa: BLE001
+                            record_telegram_error(f"Kayıtlı Mesajlar ile takip eklenemedi: {exc}", "Telegram hızlı ekleme")
+                            try:
+                                await event.reply(f"Hermes: ❌ Takip eklenmedi: {exc}")
+                            except Exception:  # noqa: BLE001
+                                pass
+                    return
+                if _is_flame_message(event):
+                    try:
+                        await _send_flame_notification(notifier, event, _channel_label(event))
+                        remember_seen(key)
+                    except Exception as exc:  # noqa: BLE001
+                        record_telegram_error(f"Alev bildirimi gönderilemedi: {exc}", "Telegram bildirim")
+                    return
+                keyword = _matching_keyword(text, telegram_config.keywords)
+                if not keyword:
+                    return
+                if _has_exclude_keyword(text, telegram_config.exclude_keywords):
+                    log(f"Telegram mesajı exclude keyword nedeniyle atlandı: kanal={_channel_label(event)} | keyword={keyword}")
+                    return
+                try:
+                    _send_keyword_notification(notifier, event, _channel_label(event), keyword, text)
+                    remember_seen(key)
+                except Exception as exc:  # noqa: BLE001
+                    record_telegram_error(f"Pushover bildirimi gönderilemedi: {exc}", "Telegram bildirim")
+            finally:
+                in_flight.discard(key)
 
-        client.add_event_handler(handle_message, events.NewMessage(chats=listened_chats))
+        if listened_chats:
+            client.add_event_handler(handle_message, events.NewMessage(chats=listened_chats))
         if saved_messages_chat is not None:
             from telethon.tl.types import UpdateMessagePoll
 
@@ -891,12 +970,11 @@ async def _listen(config: HermesConfig, notifier: Pushover, providers=None) -> N
                 bot_task = asyncio.create_task(run_bot(telegram_config, owner.id, providers))
             await client.run_until_disconnected()
         finally:
-            heartbeat.cancel()
-            if bot_task is not None:
-                bot_task.cancel()
-                await asyncio.gather(bot_task, return_exceptions=True)
-            if poll_watch is not None:
-                poll_watch.cancel()
+            tasks = [task for task in (heartbeat, bot_task, poll_watch) if task is not None]
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
         raise ConnectionError("Telegram bağlantısı kapandı.")
     finally:
         await client.disconnect()
