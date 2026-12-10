@@ -5,6 +5,9 @@
   const region = document.getElementById('live-region');
   if (!modal || !sheet || !region) return;
   const apply = () => {
+    if (state.filter !== 'all' && !region.querySelector(`[data-filter="${CSS.escape ? CSS.escape(state.filter) : state.filter}"]`)) {
+      state.filter = 'all';
+    }
     region.querySelectorAll('[data-tab]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab)));
     region.querySelectorAll('.ov-tabs').forEach((bar) => bar.style.setProperty('--i', String([...bar.querySelectorAll('[data-tab]')].findIndex((tab) => tab.dataset.tab === state.tab))));
     region.querySelectorAll('[data-pane]').forEach((pane) => { pane.hidden = pane.dataset.pane !== state.tab; });
@@ -35,9 +38,12 @@
     document.documentElement.style.overflow = 'hidden';
   };
   const tick = () => {
+    if (document.hidden) return;
     const now = Date.now() / 1000;
     region.querySelectorAll('[data-ago]').forEach((el) => {
-      const s = Math.max(0, Math.floor(now - Number(el.dataset.ago)));
+      const ago = Number(el.dataset.ago);
+      if (!Number.isFinite(ago)) return;
+      const s = Math.max(0, Math.floor(now - ago));
       const m = Math.floor(s / 60);
       el.textContent = s < 60 ? `${s} sn önce` : m < 60 ? `${m} dk ${s % 60} sn önce` : m < 1440 ? `${Math.floor(m / 60)} sa ${m % 60} dk önce` : `${Math.floor(m / 1440)} gün önce`;
     });
@@ -48,6 +54,8 @@
     if (target === modal || target.closest('[data-close]')) return close();
     const range = target.closest('#ov-sheet [data-range]');
     if (range) {
+      sheet.querySelectorAll('.ov-tip').forEach((item) => { item.hidden = true; });
+      sheet.querySelectorAll('.ov-cross,.ov-cross-dot').forEach((item) => item.setAttribute('opacity', '0'));
       sheet.querySelectorAll('[data-range]').forEach((button) => button.setAttribute('aria-pressed', String(button === range)));
       sheet.querySelectorAll('[data-range-pane]').forEach((pane) => { pane.hidden = pane.dataset.rangePane !== range.dataset.range; });
       return;
@@ -85,13 +93,15 @@
     const points = JSON.parse(chart.dataset.points || '[]');
     if (!points.length) return;
     const rect = chart.getBoundingClientRect();
+    if (!rect.width) return;
     const scale = chart.viewBox.baseVal.width / rect.width;
-    const x = (event.clientX - rect.left) * scale;
+    const axis = JSON.parse(chart.dataset.span || 'null') || [points[0][0], points[0][2], points[points.length - 1][0], points[points.length - 1][2]];
+    const rawX = (event.clientX - rect.left) * scale;
+    const x = Math.max(axis[0], Math.min(axis[2], rawX));
     let hit = points[0];
     for (const point of points) { if (point[0] <= x) hit = point; }
     const cross = chart.querySelector('.ov-cross');
     const dot = chart.querySelector('.ov-cross-dot');
-    const axis = JSON.parse(chart.dataset.span || 'null') || [points[0][0], points[0][2], points[points.length - 1][0], points[points.length - 1][2]];
     const moment = Math.max(axis[1], Math.min(axis[3], axis[1] + (axis[3] - axis[1]) * ((x - axis[0]) / ((axis[2] - axis[0]) || 1))));
     cross.setAttribute('x1', x); cross.setAttribute('x2', x);
     cross.setAttribute('y1', chart.dataset.top); cross.setAttribute('y2', chart.dataset.bottom);
@@ -101,14 +111,18 @@
     if (!bubble) { bubble = document.createElement('div'); bubble.className = 'ov-tip'; box.appendChild(bubble); }
     bubble.hidden = false;
     const otherPoints = JSON.parse(chart.dataset.pointsB || '[]');
-    let extra = '';
+    const firstSmall = document.createElement('small');
+    const secondSmall = document.createElement('small');
+    secondSmall.textContent = fmtDate(moment);
     if (otherPoints.length) {
       let found = null;
       for (const point of otherPoints) { if (point[0] <= x) found = point; }
       const names = [...sheet.querySelectorAll('.ov-legend span')].map((item) => item.textContent.trim());
-      extra = `<small>${names[0] || ''}: ${fmtPrice(hit[3])}${found ? ` · ${names[1] || ''}: ${fmtPrice(found[3])}` : ''}</small>`;
+      firstSmall.textContent = `${names[0] || ''}: ${fmtPrice(hit[3])}${found ? ` · ${names[1] || ''}: ${fmtPrice(found[3])}` : ''}`;
+      bubble.replaceChildren(firstSmall, secondSmall);
+    } else {
+      bubble.replaceChildren(document.createTextNode(fmtPrice(hit[3])), secondSmall);
     }
-    bubble.innerHTML = otherPoints.length ? `${extra}<small>${fmtDate(moment)}</small>` : `${fmtPrice(hit[3])}<small>${fmtDate(moment)}</small>`;
     const boxRect = box.getBoundingClientRect();
     const left = Math.max(70, Math.min(boxRect.width - 70, event.clientX - boxRect.left));
     bubble.style.left = `${left}px`;
@@ -124,8 +138,8 @@
   let pinFrame = 0;
   window.addEventListener('scroll', () => { if (!pinFrame) pinFrame = requestAnimationFrame(() => { pinFrame = 0; pin(); }); }, { passive: true });
   window.addEventListener('resize', pin);
-  document.addEventListener('hermes-live', pin);
   document.addEventListener('hermes-live', apply);
+  document.addEventListener('hermes-live', pin);
   apply();
   pin();
   // The entrance animation plays once; later in-place refreshes must not replay it.

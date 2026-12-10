@@ -13,7 +13,6 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
-from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -27,6 +26,7 @@ CHALLENGE_SECONDS = 5 * 60
 MAX_SESSIONS = 128
 MAX_FAILURES = 5
 LOCK_SECONDS = 60
+PUBLIC_FAILURE_WINDOW_SECONDS = 24 * 60 * 60
 # Public lock escalation: each new lock without a correct PIN in between waits longer.
 PUBLIC_LOCK_STEPS = (60, 5 * 60, 30 * 60)
 SCOPES = ("ingress", "public")
@@ -48,6 +48,7 @@ class WebAccess:
         self.path = path or ACCESS_PATH
         self.clock = clock
         self.lock = threading.RLock()
+        self._hash_slots = threading.BoundedSemaphore(2)
         self.sessions: dict[str, Session] = {}
         self.state: dict = {}
         self.error = False
@@ -130,10 +131,14 @@ class WebAccess:
         return True
 
     def retry_after(self, scope: str = "public") -> int:
+        scope = self._scope(scope)
         with self.lock:
             if not self.configured:
                 return 0
-            return max(0, math.ceil(self.state["locks"][self._scope(scope)]["locked_until"] - self.clock()))
+            lock = self.state["locks"][scope]
+            max_wait = self.lock_seconds(scope, max(lock["strikes"], 1))
+            remaining = math.ceil(lock["locked_until"] - self.clock())
+            return max(0, min(max_wait, remaining))
 
     def verify(self, pin: str, scope: str = "public") -> bool:
         scope = self._scope(scope)
@@ -146,7 +151,12 @@ class WebAccess:
         # a guess that commits after the lock engaged is refused even if it was correct.
         valid = False
         if PIN_PATTERN.fullmatch(pin):
-            value = hashlib.pbkdf2_hmac("sha256", pin.encode("ascii"), bytes.fromhex(salt), HASH_ITERATIONS)
+            if not self._hash_slots.acquire(timeout=5):
+                return False
+            try:
+                value = hashlib.pbkdf2_hmac("sha256", pin.encode("ascii"), bytes.fromhex(salt), HASH_ITERATIONS)
+            finally:
+                self._hash_slots.release()
             valid = hmac.compare_digest(value.hex(), expected)
         with self.lock:
             if not self.configured or self.retry_after(scope):
@@ -160,12 +170,13 @@ class WebAccess:
             if valid:
                 locks[scope] = self._new_lock()
             else:
-                failures = [value for value in lock["failures"] if now - value < LOCK_SECONDS]
+                window = PUBLIC_FAILURE_WINDOW_SECONDS if scope == "public" else LOCK_SECONDS
+                failures = [value for value in lock["failures"] if now - value < window]
                 failures.append(now)
                 failures = failures[-MAX_FAILURES:]
                 if len(failures) >= MAX_FAILURES:
                     strikes = min(lock["strikes"] + 1, MAX_STRIKES)
-                    locks[scope] = {"failures": failures, "strikes": strikes,
+                    locks[scope] = {"failures": [], "strikes": strikes,
                                     "locked_until": now + self.lock_seconds(scope, strikes)}
                 else:
                     lock.update(failures=failures)
@@ -180,12 +191,11 @@ class WebAccess:
 
     @staticmethod
     def cookie_token(header: str) -> str:
-        try:
-            cookies = SimpleCookie()
-            cookies.load(header)
-            return cookies[COOKIE_NAME].value if COOKIE_NAME in cookies else ""
-        except CookieError:
-            return ""
+        for part in str(header or "").split(";"):
+            name, sep, value = part.strip().partition("=")
+            if sep and name.strip() == COOKIE_NAME:
+                return value.strip().strip('"')
+        return ""
 
     def session(self, cookie: str, scope: str, *, touch: bool = False) -> Optional[Session]:
         with self.lock:
@@ -200,16 +210,28 @@ class WebAccess:
                 session.deadline = self.clock() + IDLE_SECONDS
             return session
 
+    @staticmethod
+    def _is_ingress_scope(scope: str) -> bool:
+        return scope.startswith("/api/hassio_ingress/") or scope == "ingress"
+
     def create_session(self, scope: str, *, authenticated: bool = False) -> tuple[str, Session]:
         with self.lock:
             now = self.clock()
             self.sessions = {key: value for key, value in self.sessions.items() if value.deadline > now}
             if len(self.sessions) >= MAX_SESSIONS:
-                # Anonymous traffic cannot evict an authenticated owner.
-                anonymous = next((key for key, value in self.sessions.items() if not value.authenticated), None)
-                if anonymous is None:
+                # Anonymous traffic cannot evict an authenticated owner, and public anonymous
+                # traffic cannot evict ingress sessions.
+                ingress_req = self._is_ingress_scope(scope)
+                evict = next(
+                    (key for key, value in self.sessions.items()
+                     if not value.authenticated and self._is_ingress_scope(value.scope) == ingress_req),
+                    None,
+                )
+                if evict is None and (authenticated or ingress_req):
+                    evict = next((key for key, value in self.sessions.items() if not value.authenticated), None)
+                if evict is None:
                     raise RuntimeError("session capacity")
-                del self.sessions[anonymous]
+                del self.sessions[evict]
             token = secrets.token_urlsafe(32)
             session = Session(secrets.token_urlsafe(32), scope, authenticated,
                               now + (IDLE_SECONDS if authenticated else CHALLENGE_SECONDS))

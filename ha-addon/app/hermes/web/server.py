@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional, Protocol, Tuple
 
 from ..config import read_options
-from ..constants import APP_VERSION
+from ..constants import APP_VERSION, PROCESS_BOOT_ID
 from ..logging_utils import log, redact
 from ..notifier import Pushover
 from .. import siteicons
@@ -123,7 +123,7 @@ def split_request(raw_path: str, method: str, body: bytes, public_only: bool) ->
         return Request(method, "/" + "/".join(parts[2:]), base, params, body)
     if public_only:
         return Request(method, "/health", ".", params, body) if parts == ["health"] else None
-    depth = max(len(parts) - 1, 0)
+    depth = len(parts) if parsed.path.endswith("/") and parts else max(len(parts) - 1, 0)
     base = "/".join([".."] * depth) if depth else "."
     return Request(method, "/" + "/".join(parts), base, params, body)
 
@@ -138,15 +138,17 @@ def redirect(request: Request, target: str, **query: str) -> Response:
 def send_test_notification() -> Tuple[bool, str]:
     options = read_options()
     notifier = Pushover(options.get("pushover_user_key", ""), options.get("pushover_api_token", ""))
-    if not notifier.configured:
-        return False, "Pushover anahtarları eksik. Home Assistant'ta Hermes yapılandırmasını kontrol et."
     try:
+        if not notifier.configured:
+            return False, "Pushover anahtarları eksik. Home Assistant'ta Hermes yapılandırmasını kontrol et."
         notifier.send("Hermes test", "Hermes test bildirimi. Ayarlar sağlıklı görünüyor.")
         return True, "Pushover test bildirimi gönderildi."
     except Exception as exc:  # noqa: BLE001
         status = getattr(getattr(exc, "response", None), "status_code", None)
         detail = f"HTTP {status}" if status else type(exc).__name__
         return False, f"Pushover test bildirimi gönderilemedi: {redact(detail)}. Anahtarları ve bağlantıyı kontrol et."
+    finally:
+        notifier.close()
 
 
 def _site_icon(site: str) -> "Response":
@@ -190,7 +192,10 @@ class Router:
         session = self.access.session(request.cookie, request.scope)
         headers = {}
         if not session:
-            token, session = self.access.create_session(request.scope)
+            try:
+                token, session = self.access.create_session(request.scope)
+            except RuntimeError:
+                return Response(503, "Sunucu şu an meşgul, biraz sonra tekrar dene.\n".encode("utf-8"))
             headers["Set-Cookie"] = self._cookie(request, token)
         if configure:
             payload = render_configure_page(request.base, session.csrf, configured=self.access.configured, error=error)
@@ -213,7 +218,8 @@ class Router:
                   f"data-touch-path='{escape(link(request.base, 'auth/touch'), quote=True)}' "
                   f"data-status-path='{escape(link(request.base, 'auth/status'), quote=True)}' "
                   f"data-pin-path='{escape(link(request.base, 'auth/pin'), quote=True)}?expired=1' defer></script>")
-        response.payload = html.replace("</body>", script + "</body>").encode("utf-8")
+        before, sep, after = html.rpartition("</body>")
+        response.payload = (before + script + sep + after if sep else html + script).encode("utf-8")
         return response
 
     @staticmethod
@@ -236,6 +242,7 @@ class Router:
             return response
         if path == "/auth/unlock":
             if not self.access.verify(form.get("pin", [""])[0], request.lock_scope):
+                self.access.discard(request.cookie)
                 return self._pin_reply(request, status=429 if self.access.retry_after(request.lock_scope) else 401,
                                        error="PIN yanlış. Tekrar dene." if self.access.configured else "PIN kullanıma hazır değil.")
             self.access.discard(request.cookie)
@@ -283,9 +290,11 @@ class Router:
         if request.method == "GET" and path == "/auth/status":
             return self._session_status(session)  # background polling never extends the session
         if request.method == "POST":
-            if not self.access.valid_csrf(session, self._form(request).get("csrf_token", [""])[0]):
+            form = self._form(request)
+            if not self.access.valid_csrf(session, form.get("csrf_token", [""])[0]):
                 return Response(403, b"invalid form token\n")
-            self.access.session(request.cookie, request.scope, touch=True)
+            if not (path == "/settings/check" and "job" in form):
+                self.access.session(request.cookie, request.scope, touch=True)
             return self._post(request, path)
         if request.method == "GET":
             if path not in LIVE_PARTS and path != "/runtime":
@@ -296,7 +305,9 @@ class Router:
     def _get(self, request: Request, path: str) -> Response:
         if path == "/health":
             ok, detail = self.runtime.health()
-            return Response(200 if ok else 503, f"{'ok' if ok else detail}\n".encode("utf-8"))
+            body_text = "ok" if ok else ("unhealthy" if request.base.startswith("/public/") else detail)
+            return Response(200 if ok else 503, f"{body_text}\n".encode("utf-8"),
+                            headers={"X-Hermes-Boot": PROCESS_BOOT_ID})
         if path == "/runtime":
             return Response(200, json.dumps(self.runtime.metrics(), ensure_ascii=False).encode("utf-8"),
                             "application/json; charset=utf-8")
@@ -311,11 +322,14 @@ class Router:
             return Response(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         if path in ASSETS:
             response = ASSETS[path](request)
-            response.headers["Cache-Control"] = "public, max-age=86400"
+            cache = "private, max-age=86400" if path == "/manifest.webmanifest" else "public, max-age=86400"
+            response.headers["Cache-Control"] = cache
             return response
         pages = {
             "/": lambda: render_dashboard_page(request.base, request.params, self.runtime.config_error),
-            "/statistics": lambda: render_statistics_page(request.base, request.params),
+            "/statistics": lambda: render_statistics_page(request.base, request.params,
+                                                            lock_button=render_lock_button(request.base),
+                                                            open_http=not request.trusted_ingress and not request.secure),
             "/settings": lambda: render_settings_page(request.base, request.params,
                                                        lock_button=render_lock_button(request.base),
                                                        pin_change=render_pin_change_link(request.base, request.trusted_ingress),
@@ -373,13 +387,30 @@ class Router:
 
 def make_handler(router: Router, public_only: bool):
     class Handler(BaseHTTPRequestHandler):
-        server_version = f"Hermes/{APP_VERSION}"
+        server_version = "Hermes"
+        sys_version = ""
 
         def setup(self):
             super().setup()
             self.connection.settimeout(15)
 
-        def _respond(self, method: str) -> None:
+        def _read_post_body(self, length: int) -> Optional[bytes]:
+            deadline = time.monotonic() + 15.0
+            chunks = []
+            remaining = length
+            while remaining > 0:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return None
+                self.connection.settimeout(left)
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    return None
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            return b"".join(chunks)
+
+        def _respond(self, method: str, *, send_body: bool = True) -> None:
             body = b""
             if method == "POST":
                 try:
@@ -390,7 +421,14 @@ def make_handler(router: Router, public_only: bool):
                 except ValueError:
                     self.send_error(400)
                     return
-                body = self.rfile.read(length)
+                try:
+                    read = self._read_post_body(length)
+                except (TimeoutError, OSError):
+                    read = None
+                if read is None:
+                    self.send_error(408)
+                    return
+                body = read
             request = split_request(self.path, method, body, public_only)
             # The public surface is never meant to be embedded in another page.
             public_surface = public_only or bool(request and request.base.startswith("/public/"))
@@ -401,7 +439,8 @@ def make_handler(router: Router, public_only: bool):
                                            and self.client_address[0] == "172.30.32.2"
                                            and bool(re.fullmatch(r"/api/hassio_ingress/[A-Za-z0-9_-]+", ingress_path)))
                 request.cookie_path = ingress_path if request.trusted_ingress else "/"
-                request.secure = self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+                proto_parts = [p.strip().lower() for p in self.headers.get("X-Forwarded-Proto", "").split(",") if p.strip()]
+                request.secure = bool(proto_parts) and proto_parts[-1] == "https"
             try:
                 response = router.handle(request) if request else NOT_FOUND
             except Exception as exc:  # noqa: BLE001 - a broken page must not end the server
@@ -413,24 +452,37 @@ def make_handler(router: Router, public_only: bool):
                     and "gzip" in self.headers.get("Accept-Encoding", "")):
                 payload = gzip.compress(payload, compresslevel=6)
                 headers.update({"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
-            self.send_response(response.status)
-            if payload or response.status != 303:
-                self.send_header("Content-Type", response.content_type)
-                self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Cache-Control", headers.pop("Cache-Control", "no-store"))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
-            if public_surface:
-                self.send_header("X-Frame-Options", "DENY")
-                self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
-            for name, value in headers.items():
-                self.send_header(name, value)
-            self.end_headers()
-            if payload:
-                self.wfile.write(payload)
+            try:
+                self.send_response(response.status)
+                if payload or response.status != 303:
+                    self.send_header("Content-Type", response.content_type)
+                    self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Cache-Control", headers.pop("Cache-Control", "no-store"))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                if response.content_type == HTML:
+                    csp = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                           "img-src 'self' data:; object-src 'none'; base-uri 'none'")
+                    if public_surface:
+                        csp += "; frame-ancestors 'none'"
+                    self.send_header("Content-Security-Policy", csp)
+                elif public_surface:
+                    self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+                if public_surface:
+                    self.send_header("X-Frame-Options", "DENY")
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                if payload and send_body:
+                    self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
 
         def do_GET(self) -> None:  # noqa: N802
             self._respond("GET")
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._respond("GET", send_body=False)
 
         def do_POST(self) -> None:  # noqa: N802
             self._respond("POST")
@@ -441,8 +493,31 @@ def make_handler(router: Router, public_only: bool):
     return Handler
 
 
+class _BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, server_address, RequestHandlerClass, max_workers: int = 32):
+        self._worker_slots = threading.BoundedSemaphore(max_workers)
+        super().__init__(server_address, RequestHandlerClass)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._worker_slots.release()
+
+    def process_request(self, request, client_address):
+        if not self._worker_slots.acquire(timeout=2):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._worker_slots.release()
+            raise
+
+
 def start_server(router: Router, port: int, public_only: bool) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(router, public_only))
-    server.daemon_threads = True
+    server = _BoundedThreadingHTTPServer(("0.0.0.0", port), make_handler(router, public_only))
     threading.Thread(target=server.serve_forever, name=f"web-{port}", daemon=True).start()
     return server

@@ -26,7 +26,7 @@ from ..constants import (
 from ..logging_utils import log
 from ..storage import load_json
 from ..diagnostics import Diagnostics
-from ..utils import PROCESS_STARTED_AT, format_tl, is_search_url, parse_bool, parse_iso_datetime, repair_mojibake, site_label
+from ..utils import PROCESS_STARTED_AT, format_tl, is_search_url, parse_bool, parse_iso_datetime, repair_mojibake, safe_http_url, site_label
 from .opportunities import history_pane
 from .pages import link, render_notice, render_page, site_avatar, site_theme_class
 from ..pricestats import MIN_HISTORY_DAYS, WINDOW_DAYS, window_stats
@@ -304,10 +304,13 @@ def site_dot(offer: Offer) -> str:
 
 def detail_html(offer: Offer) -> str:
     """Everything known about one offer; shown in the sheet that opens when its card is tapped."""
-    proximity = min(100, int(offer.target / offer.price * 100)) if offer.price else 0
+    proximity = max(0, min(100, int(offer.target / offer.price * 100))) if offer.price else 0
     gap = abs(offer.price - offer.target)
-    gap_chip = (f"<span class='ov-chg down'>hedefin {escape(lira(gap))} altında</span>" if offer.hit
-                else f"<span class='ov-chg flat'>hedefe {escape(lira(gap))} var</span>")
+    if offer.hit:
+        gap_chip = ("<span class='ov-chg down'>hedef fiyatta</span>" if gap == 0
+                    else f"<span class='ov-chg down'>hedefin {escape(lira(gap))} altında</span>")
+    else:
+        gap_chip = f"<span class='ov-chg flat'>hedefe {escape(lira(gap))} var</span>"
     facts = [("En düşük", lira(offer.low)), ("En yüksek", lira(offer.high)), ("Satıcı", offer.seller)]
     if offer.stock:
         facts.append(("Stok", f"{offer.stock} adet"))
@@ -329,7 +332,7 @@ def detail_html(offer: Offer) -> str:
                           offer.partner_points, names, offer.target_points)
              if offer.points
              else "")
-    product_url = str(offer.row.get("product_url") or "").strip()
+    product_url = safe_http_url(offer.row.get("product_url"))
     link_html = (f"<a class='ov-d-link' href='{escape(product_url, quote=True)}' target='_blank' rel='noopener noreferrer'>Ürüne git →</a>"
                  if product_url else "")
     depo = "<span class='ov-depo'>DEPO</span>" if offer.warehouse else ""
@@ -349,13 +352,16 @@ def card_attributes(offer: Offer) -> str:
 
 def render_deal(offer: Offer) -> str:
     share = float(-offer.gap_share * 100)
+    off_text = "hedef fiyatta" if offer.price == offer.target else "hedefin altında"
+    off_value = "0" if offer.price == offer.target else percent_text(share)
+    off_prefix = "" if offer.price == offer.target else "−%"
     return (
         f"<article class='ov-deal {offer.site}{' ov-deal-depo' if offer.warehouse else ''}' {card_attributes(offer)}>"
         f"<div class='ov-deal-top'><span class='ov-deal-who'>{site_dot(offer)}</span>{ago_html(offer.checked_at)}</div>"
         f"<h3 title='{escape(offer.title, quote=True)}'>{escape(offer.title)}</h3>"
         f"<div class='ov-deal-foot'><div class='ov-price'>{price_parts(offer.price)}</div>"
         f"<div class='ov-deal-side'>{sparkline(offer.points, SPOT_SIZE)}"
-        f"<div class='ov-off'>−%{percent_text(share)}<small>hedefin altında</small></div></div></div>"
+        f"<div class='ov-off'>{off_prefix}{off_value}<small>{off_text}</small></div></div></div>"
         f"<div class='ov-detail' hidden>{detail_html(offer)}</div></article>"
     )
 
@@ -402,7 +408,10 @@ def group_offers(offers: List[Offer]):
 
 
 def render_watch_pane(offers: List[Offer]) -> str:
-    sites = sorted({(offer.site, offer.seller) for offer in offers}, key=lambda item: item[1].casefold())
+    seen_sites: Dict[str, str] = {}
+    for offer in offers:
+        seen_sites.setdefault(offer.site, offer.seller)
+    sites = sorted(seen_sites.items(), key=lambda item: item[1].casefold())
     chips = ("<div class='ov-filters'><button type='button' class='ov-chip' data-filter='all' aria-pressed='true'>Tümü</button>"
              + "".join(f"<button type='button' class='ov-chip {site}' data-filter='{site}' aria-pressed='false'><i></i>{escape(name)}</button>"
                        for site, name in sites) + "</div>")
@@ -444,7 +453,7 @@ def render_stock_pane(rows: List[Dict[str, Any]]) -> str:
                                               repair_mojibake(str(item.get("product_title") or "")).casefold())):
         seller = repair_mojibake(row.get("seller") or "-")
         title = repair_mojibake(row.get("product_title") or "-").strip() or "-"
-        url = str(row.get("product_url") or "").strip()
+        url = safe_http_url(row.get("product_url"))
         name = (f"<a href='{escape(url, quote=True)}' target='_blank' rel='noopener noreferrer'>{escape(title)}</a>" if url else escape(title))
         items.append(
             f"<li class='ov-row {site_theme_class(seller)}'>{site_avatar(seller)}"
@@ -460,7 +469,7 @@ def render_telegram_pane(status: Dict[str, Any]) -> str:
         if not isinstance(item, dict):
             continue
         keyword = escape(str(item.get("keyword") or "-"))
-        url = str(item.get("url") or "").strip()
+        url = safe_http_url(item.get("url"))
         title = (f"<a href='{escape(url, quote=True)}' target='_blank' rel='noopener noreferrer'>{keyword}</a>" if url else keyword)
         rows.append(f"<li class='ov-row'><div class='ov-tx'><h4>{title}</h4>"
                     f"<span>{escape(str(item.get('channel') or '-'))} · {escape(str(item.get('created_at') or '-'))}</span>"
@@ -524,7 +533,7 @@ def render_summary(payload: Dict[str, Any], state: Dict[str, Any], telegram_stat
                    history: Tuple[int, str] = (0, "<p class='ov-empty'>Yok.</p>")) -> str:
     rows = [row for row in payload.get("rows", []) if isinstance(row, dict)] if isinstance(payload.get("rows"), list) else []
     stock_rows = [row for row in payload.get("stock_rows", []) if isinstance(row, dict)] if isinstance(payload.get("stock_rows"), list) else []
-    if not rows and not stock_rows:
+    if not rows and not stock_rows and not history[0]:
         recent = render_telegram_pane(telegram_status) if telegram_status.get("recent_notifications") else ""
         return ("<section class='ov-hero'><p>İlk kontrol döngüsü tamamlandığında son fiyat tablosu burada görünecek.</p></section>"
                 + (f"<h2 class='ov-sec'>Telegram</h2>{recent}" if recent else "") + render_errors(errors))
@@ -685,7 +694,15 @@ def clear_dashboard_cache() -> None:
         _live_cache.clear()
 
 
-_stages: Dict[str, List[float]] = {}
+_stage_tls = threading.local()
+
+
+def _stage_map() -> Dict[str, List[float]]:
+    stages = getattr(_stage_tls, "stages", None)
+    if stages is None:
+        stages = {}
+        _stage_tls.stages = stages
+    return stages
 
 
 class _stage:
@@ -698,7 +715,7 @@ class _stage:
         self.wall, self.cpu = time.monotonic(), time.thread_time()
 
     def __exit__(self, *_exc):
-        _stages[self.name] = [time.monotonic() - self.wall, time.thread_time() - self.cpu]
+        _stage_map()[self.name] = [time.monotonic() - self.wall, time.thread_time() - self.cpu]
 
 
 def dashboard_live_html(base: str) -> str:
@@ -707,11 +724,12 @@ def dashboard_live_html(base: str) -> str:
         hit = _live_cache.get(base)
         if hit and time.monotonic() - hit[0] <= _LIVE_FRESH_SECONDS:
             return hit[1]
+    _stage_tls.stages = {}
     started = time.monotonic()
     html = _build_dashboard_live_html(base)
     elapsed = time.monotonic() - started
     if elapsed > 1.5:
-        parts = ", ".join(f"{name} {wall:.1f}/{cpu:.1f}" for name, (wall, cpu) in _stages.items())
+        parts = ", ".join(f"{name} {wall:.1f}/{cpu:.1f}" for name, (wall, cpu) in _stage_map().items())
         log(f"Panel özeti {elapsed:.1f} sn'de hazırlandı (adım duvar/işlemci sn: {parts})")
     with _live_lock:
         _live_cache[base] = (time.monotonic(), html)
@@ -757,7 +775,7 @@ def _build_dashboard_live_html(base: str) -> str:
 
 def render_dashboard_page(base: str, params: Dict[str, List[str]], config_error: str = "") -> bytes:
     notice = ""
-    for key in ("settings",):
+    for key in ("saved", "settings"):
         status = params.get(key, [""])[0]
         if status in {"ok", "fail"}:
             notice = render_notice(status, params.get("msg", [""])[0])

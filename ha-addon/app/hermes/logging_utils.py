@@ -1,5 +1,6 @@
 import json
 import logging.handlers
+import os
 import threading
 import time
 from collections import OrderedDict
@@ -7,15 +8,28 @@ import re
 from datetime import datetime
 from typing import Callable
 
-_SECRETS: set[str] = set()
+_SECRETS_LOCK = threading.Lock()
+_SECRETS: tuple[str, ...] = ()
+
 
 def configure_secrets(values) -> None:
-    _SECRETS.update(str(value) for value in values if value and len(str(value)) >= 5)
+    candidates = [str(value) for value in values if value and len(str(value)) >= 5]
+    supervisor_token = os.environ.get("SUPERVISOR_TOKEN")
+    if supervisor_token and len(supervisor_token) >= 5:
+        candidates.append(supervisor_token)
+    with _SECRETS_LOCK:
+        merged = set(_SECRETS) | set(candidates)
+        globals()["_SECRETS"] = tuple(sorted(merged, key=len, reverse=True))
+
 
 def redact(value: str) -> str:
     text = re.sub(r"/public/[^/\s?\"']+", "/public/[gizli]", str(value))
     text = re.sub(r"(?i)(token|api_key|api_hash|password|session)=([^&\s]+)", r"\1=[gizli]", text)
-    for secret in sorted(_SECRETS, key=len, reverse=True):
+    text = re.sub(r"(?i)(Authorization\s*:\s*Bearer\s+)[^\s\"']+", r"\1[gizli]", text)
+    text = re.sub(r"\bbot\d+:[A-Za-z0-9_-]{20,}", "bot[gizli]", text)
+    with _SECRETS_LOCK:
+        secrets_snapshot = _SECRETS
+    for secret in secrets_snapshot:
         text = text.replace(secret, "[gizli]")
     return text
 

@@ -545,7 +545,7 @@ def render_traffic(rows, today: datetime) -> str:
         ("Bugün", _megabytes(per_day.get(today_key, 0)), ""),
         ("Son 7 gün", _megabytes(total), ""),
         ("Günlük ortalama", _megabytes(average), ""),
-        ("En çok kullanan", TRAFFIC_LABELS.get(top_site) or site_label(top_site), f"toplamın %{top_share}'i"),
+        ("En çok kullanan", TRAFFIC_LABELS.get(top_site) or site_label(top_site), f"toplamın %{top_share} kadarı"),
     )
     tile_html = "<div class='stat-tiles'>" + "".join(
         f"<section class='stat-tile'><span>{escape(title)}</span><strong>{escape(value)}</strong>{f'<small>{escape(note)}</small>' if note else ''}</section>"
@@ -616,16 +616,19 @@ def _statistics_html(base: str, params: Optional[Dict[str, List[str]]] = None) -
     )
 
 
-def render_statistics_page(base: str, params: Optional[Dict[str, List[str]]] = None) -> bytes:
+def render_statistics_page(base: str, params: Optional[Dict[str, List[str]]] = None, *,
+                           lock_button: str = "", open_http: bool = False) -> bytes:
     period = period_key(params or {})
     params = params or {}
-    notice = render_notice(params.get("saved", [""])[0], params.get("msg", [""])[0])
+    notice = (render_notice("warn", "Bu adres şifresiz (HTTP). Yalnız güvendiğin ağda ya da HTTPS tünel arkasında kullan.")
+              if open_http else "")
+    notice += render_notice(params.get("saved", [""])[0], params.get("msg", [""])[0])
     body = (f"<div class='statistics-top'><h2 class='page-heading'>İstatistik</h2>{render_period_switch(base, period)}</div>"
             f"{notice}"
             + live_region(base, f"live/statistics?p={period}", statistics_live_html(base, params))
             + render_reset_statistics(base))
     return render_page(base, "statistics", "Hermes İstatistik", body, body_class="public ov", refresh_seconds=60,
-                       scripts=confirm_script_tag(base) + live_script_tag(base))
+                       scripts=confirm_script_tag(base) + live_script_tag(base), topbar_extra=lock_button)
 
 
 def render_reset_statistics(base: str) -> str:

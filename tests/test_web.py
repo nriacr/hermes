@@ -1232,3 +1232,84 @@ class DashboardCacheTests(unittest.TestCase):
             self.assertEqual(dashboard.dashboard_live_html("."), "v2")  # never an older copy
             dashboard.clear_dashboard_cache()
             self.assertEqual(dashboard.dashboard_live_html("."), "v3")
+
+
+class Paket1And2RegressionTests(DataFilesMixin, unittest.TestCase):
+    def test_night_mode_time_escaping_and_validation(self):
+        rendered = settings._time_field("watches_0_", "night_start", "Başlangıç", "23:00'><script>alert(1)</script>")
+        self.assertNotIn("<script>", rendered)
+        self.assertIn("value='00:00'", rendered)
+        bad_form = {
+            "watches_0_target_price": ["1000"],
+            "watches_0_url_1": ["https://www.amazon.com.tr/dp/B000000001"],
+            "watches_0_night_mode": ["1"],
+            "watches_0_night_start": ["99:99"],
+            "watches_0_night_end": ["07:00"],
+        }
+        with self.assertRaisesRegex(ValueError, "gece modu saatleri geçersiz"):
+            settings.build_watch(bad_form, 0)
+
+    def test_config_schema_includes_test_mode_and_password_fields(self):
+        from pathlib import Path
+        cfg = (Path(__file__).resolve().parents[1] / "ha-addon" / "config.yaml").read_text(encoding="utf-8")
+        self.assertIn('test_mode: "bool?"', cfg)
+        for key in ("pushover_user_key", "pushover_api_token", "public_dashboard_token", "api_hash", "verification_code"):
+            self.assertRegex(cfg, rf"{key}:\s*\"password\??\"")
+
+    def test_detect_site_from_url_rejects_spoofed_and_non_http_urls(self):
+        from hermes.utils import detect_site_from_url, safe_http_url
+        for bad in (
+            "javascript://amazon.com.tr/alert(1)",
+            "http://network.local:8123/api",
+            "https://amazon.evil.com/dp/B000000001",
+            "ftp://www.zara.com/tr/p",
+        ):
+            with self.subTest(url=bad):
+                with self.assertRaises(HermesError):
+                    detect_site_from_url(bad)
+        self.assertEqual(detect_site_from_url("https://www.trendyol.com/p-123"), "trendyol")
+        self.assertEqual(safe_http_url("javascript:alert(1)"), "")
+        self.assertEqual(safe_http_url("https://www.zara.com/tr/p"), "https://www.zara.com/tr/p")
+
+    def test_telegram_api_hash_and_verification_code_masked_and_preserved(self):
+        self.write_options({"api_id": "123", "api_hash": "secret_hash_val", "verification_code": "98765"})
+        html = settings.render_settings_page(".", {}).decode("utf-8")
+        self.assertNotIn("secret_hash_val", html)
+        self.assertNotIn("98765", html)
+        self.assertIn("type='password' name='api_hash'", html)
+        self.assertIn("type='password' name='verification_code'", html)
+        updated, _msg = settings.apply_settings_operation(
+            {"api_id": "123", "api_hash": "secret_hash_val", "verification_code": "98765"},
+            {"operation": ["update_existing"], "watches_count": ["0"], "api_id": ["123"], "api_hash": [""], "verification_code": [""]},
+        )
+        self.assertEqual(updated["api_hash"], "secret_hash_val")
+        self.assertEqual(updated["verification_code"], "98765")
+
+    def test_empty_togg_new_watch_card_and_saved_banner_and_css_vars(self):
+        self.assertIsNone(settings.build_watch({"watches_0_priority": ["10s"]}, 0))
+        page = dashboard.render_dashboard_page(".", {"saved": ["ok"], "msg": ["Hermes hazır."]}).decode("utf-8")
+        self.assertIn("Hermes hazır.", page)
+        self.assertIn("notice-ok", page)
+        self.assertIn("--lime:#b6ff3b", APP_CSS)
+        self.assertIn("--cyan:#27e1ff", APP_CSS)
+        self.assertIn("safe-area-inset-bottom", APP_CSS)
+        self.assertIn("animation-iteration-count:1", APP_CSS)
+
+    def test_trailing_slash_depth_and_ranged_chart_single_point_window(self):
+        from hermes.web.pricechart import ranged_chart
+        req = server.split_request("/settings/", "GET", b"", False)
+        self.assertIsNotNone(req)
+        self.assertEqual(req.base, "..")
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+        points = [(now - timedelta(days=40), 1000.0)]
+        chart_html = ranged_chart(points, 900.0, now)
+        self.assertIn("data-range='1'", chart_html)
+        self.assertIn("data-range-pane='1'", chart_html)
+
+    def test_price_equal_target_wording_and_history_visible_when_empty(self):
+        row = price_row(price="13.000 TL", target="13.000 TL", difference="0 TL")
+        out = dashboard.render_summary({"rows": [row], "stock_rows": []}, {}, {}, [], (0, "<p>Yok</p>"))
+        self.assertIn("hedef fiyatta", out)
+        self.assertNotIn("−%0,0", out)
+        hist_only = dashboard.render_summary({"rows": [], "stock_rows": []}, {}, {}, [], (2, "<ul><li>ok</li></ul>"))
+        self.assertIn("Fırsat Geçmişi", hist_only)

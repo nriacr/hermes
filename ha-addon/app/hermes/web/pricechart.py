@@ -182,8 +182,11 @@ def detail_chart(points: List[Point], target: float, other: List[Point] = (),
         partner_hover = " data-points-b='" + json.dumps([[round(x(moment), 1), round(y(price), 1), int(moment.timestamp()), round(price)]
                                                         for moment, price in other]) + "'"
     short = last - first < timedelta(days=4)
-    labels = (f"<text x='{x(first):.1f}' y='{CHART_HEIGHT - 7}' font-size='11' fill='#9a95b8'>{_day(first, short)}</text>"
-              f"<text x='{x(last):.1f}' y='{CHART_HEIGHT - 7}' text-anchor='end' font-size='11' fill='#9a95b8'>{_day(last, short)}</text>")
+    if last == first:
+        labels = f"<text x='{x(first):.1f}' y='{CHART_HEIGHT - 7}' font-size='11' fill='#9a95b8'>{_day(first, short)}</text>"
+    else:
+        labels = (f"<text x='{x(first):.1f}' y='{CHART_HEIGHT - 7}' font-size='11' fill='#9a95b8'>{_day(first, short)}</text>"
+                  f"<text x='{x(last):.1f}' y='{CHART_HEIGHT - 7}' text-anchor='end' font-size='11' fill='#9a95b8'>{_day(last, short)}</text>")
     goal_path = _steps(goal, x, y) if len(goal) > 1 else f"M{x(begin):.1f} {y(target):.1f}"
     # Each stored change as [x, y, epoch seconds, price]: the page script answers "what was the price then" on hover.
     # The time axis as [x first, epoch first, x last, epoch last]: hover dates run to the last check, not the last change.
@@ -222,7 +225,7 @@ def ranged_chart(points: List[Point], target: float, now: datetime, other: List[
     other = list(other)
     legend = partner_legend(names) if other else ""
     start = min([points[0][0]] + [moment for moment, _ in other[:1]]) if points else None
-    end = max([points[-1][0]] + [moment for moment, _ in other[-1:]]) if points else None
+    end = max([now, points[-1][0]] + [moment for moment, _ in other[-1:]]) if points else None
     span = (end - start).days if points else 0
     options = [("24 saat" if days == 1 else f"{days} gün", str(days), window_points(points, now, days)) for days in RANGE_DAYS if days < span]
     if not options:
@@ -232,7 +235,7 @@ def ranged_chart(points: List[Point], target: float, now: datetime, other: List[
     buttons = "".join(f"<button type='button' class='ov-range' data-range='{key}' aria-pressed='{str(key == default).lower()}'>{label}</button>"
                       for label, key, _ in options)
     charts = "".join(f"<div class='ov-chartwrap' data-range-pane='{key}'{'' if key == default else ' hidden'}>"
-                     f"{detail_chart(chosen if len(chosen) > 1 else points, target, _other_window(other, now, key), names, targets, now)}</div>"
+                     f"{detail_chart(chosen if chosen else points, target, _other_window(other, now, key), names, targets, now)}</div>"
                      for _, key, chosen in options)
     return f"<div class='ov-ranges' role='group' aria-label='Zaman aralığı'>{buttons}</div>{legend}{charts}"
 

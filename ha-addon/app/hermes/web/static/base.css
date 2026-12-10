@@ -74,7 +74,7 @@ p { margin:0; color:var(--muted); line-height:1.5; font-size:13px; }
 .traffic-bar i:last-child { min-width:0; }
 .stat-tiles + .site-health-list { margin-top:10px; }
 .health-ok { background:var(--ok); } .health-blocked { background:var(--warn); } .health-error { background:var(--bad); }
-.site-health dl { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:0; }
+.site-health dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; margin:0; }
 .site-health dt { color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; }
 .site-health dd { margin:3px 0 0; font-size:15px; font-weight:750; font-variant-numeric:tabular-nums; }
 .site-health dd.bad,.measure-table td.bad { color:var(--bad); } .site-health dd.zero { color:var(--muted); }
@@ -116,7 +116,7 @@ p { margin:0; color:var(--muted); line-height:1.5; font-size:13px; }
 .settings-page details[open] summary::before { transform:rotate(90deg); }
 .settings-page .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; padding:0 14px 14px; }
 .settings-page label { display:grid; gap:6px; color:var(--muted); font-size:12px; font-weight:700; }
-.settings-page input[type='text'], .settings-page input[type='number'], .settings-page input[type='url'], .settings-page select, .settings-page textarea { width:100%; min-height:40px; border-radius:11px; border:1px solid var(--line); background:#141619; color:var(--text); padding:10px 11px; font-size:13px; font-family:inherit; }
+.settings-page input[type='text'], .settings-page input[type='number'], .settings-page input[type='url'], .settings-page input[type='password'], .settings-page select, .settings-page textarea { width:100%; min-height:40px; border-radius:11px; border:1px solid var(--line); background:#141619; color:var(--text); padding:10px 11px; font-size:13px; font-family:inherit; }
 .settings-page textarea { resize:vertical; line-height:1.35; }
 .settings-page .checkbox-row { display:flex; align-items:center; gap:9px; min-height:40px; color:var(--text); }
 .button.danger { color:#fff5f7; background:#b9364d; border-color:#ed7288; } .button.danger:hover { background:#cf465f; } .button.is-submitting { pointer-events:none; opacity:.7; }

@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.45.4
+
+- Güvenlik ve PIN sertleştirmesi: dış erişimde PIN kilitleme ve 1→5→30 dk katlama süresi sağlamlaştırıldı; dışarıdaki yoğunluğun Home Assistant içi oturumu düşürmesi engellendi; link ve gece modu saat alanları sıkılaştırıldı; gizli Telegram bilgileri maskelendi.
+- Arayüz ve iPhone 17 Pro Max düzeltmeleri: İstatistikler sayfasındaki görünmez çubuklar, aktif dönem düğmesi ve üst Kilitle düğmesi düzeltildi; Togg Test modu ayar kaydı şema hatası giderildi; kuruşlu fiyat yapıştırmada 100× şişme engellendi; yeniden başlatma sonrası erken yönlendirme ve kaybolan onay mesajı düzeltildi; kısa ağ kesintilerinde Ayarlar formunun silinmesi önlendi; mobilde varyant tablosu, alt güvenli alan, sürükleme tutamacı ve grafik penceresi iyileştirildi.
+
 ## 4.45.3
 
 - 4.45.2 geri alındı: Amazon moladan sonra yine yeni bir anonim ziyaretçiyle dönüyor. Çerezleri

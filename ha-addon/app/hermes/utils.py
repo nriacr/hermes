@@ -9,7 +9,7 @@ from html import unescape
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlparse, urlunparse
 
-from .constants import AMAZON_BASE_URL, DEFAULT_HEADERS, MEDIAMARKT_HOSTS, SITE_MEDIAMARKT, SITE_HOST_MARKERS, SITE_LABELS, USER_AGENTS
+from .constants import AMAZON_BASE_URL, DEFAULT_HEADERS, MEDIAMARKT_HOSTS, SITE_HOST_DOMAINS, SITE_LABELS, SITE_MEDIAMARKT, USER_AGENTS
 from .errors import HermesError
 
 MOJIBAKE_MARKERS = ("Ã", "Ä", "Å", "Â", "�")
@@ -288,14 +288,33 @@ def tracking_offer_title_identity(
 
 
 def detect_site_from_url(url: str) -> str:
-    # The host name only: user info or a port in the address must not match a site.
-    host = (urlparse(url).hostname or "").casefold()
+    raw = str(url or "").strip()
+    parsed = urlparse(raw)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").casefold()
+    try:
+        port = parsed.port
+    except ValueError:
+        port = -1
+    if scheme not in {"http", "https"} or parsed.username or parsed.password or port not in {None, 80, 443} or not host:
+        raise HermesError(f"Desteklenmeyen site alan adı: {host or raw}")
     if host in MEDIAMARKT_HOSTS:
         return SITE_MEDIAMARKT
-    for marker, site in SITE_HOST_MARKERS:
-        if marker in host:
+    for domains, site in SITE_HOST_DOMAINS:
+        if any(host == domain or host.endswith("." + domain) for domain in domains):
             return site
-    raise HermesError(f"Desteklenmeyen site alan adı: {host or url}")
+    raise HermesError(f"Desteklenmeyen site alan adı: {host or raw}")
+
+
+def safe_http_url(url: Any) -> str:
+    """Return url only if it uses http(s) with a network host; blocks javascript:/data: links."""
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return raw
 
 
 def site_label(site: str) -> str:

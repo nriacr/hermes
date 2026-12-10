@@ -7,9 +7,11 @@
   const refresh = async () => {
     if (busy || document.hidden) return;
     busy = true;
+    const controller = window.AbortController ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 10000) : 0;
     try {
       const query = `ts=${Date.now()}&v=${encodeURIComponent(version)}`;
-      const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}${query}`, { cache: 'no-store' });
+      const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}${query}`, { cache: 'no-store', signal: controller?.signal });
       if (!response.ok) return;
       const data = await response.json();
       if (data.same || typeof data.html !== 'string') return;
@@ -26,13 +28,14 @@
           const old = phases[index];
           if (old && old[0] === item.animationName) item.currentTime = old[1];
         });
-      document.dispatchEvent(new Event('hermes-live'));
       region.querySelectorAll('details[data-key]').forEach((item) => { if (open.has(item.dataset.key)) item.open = true; });
       window.scrollTo(0, scroll);
+      document.dispatchEvent(new Event('hermes-live'));
       version = data.v || '';
     } catch (_error) {
       // Hermes may be restarting; the next attempt retries.
     } finally {
+      if (timer) window.clearTimeout(timer);
       busy = false;
     }
   };

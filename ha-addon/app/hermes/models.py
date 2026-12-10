@@ -100,9 +100,9 @@ class OfferResult:
 class TelegramConfig:
     enabled: bool
     api_id: Optional[int]
-    api_hash: str
-    phone_number: str
-    verification_code: str
+    api_hash: str = field(repr=False)
+    phone_number: str = field(repr=False)
+    verification_code: str = field(repr=False)
     channels: List[str]
     keywords: List[str]
     exclude_keywords: List[str]
@@ -116,8 +116,8 @@ class HermesConfig:
     request_timeout_seconds: int
     request_delay_min_seconds: int
     request_delay_max_seconds: int
-    pushover_user_key: str
-    pushover_api_token: str
+    pushover_user_key: str = field(repr=False)
+    pushover_api_token: str = field(repr=False)
     watches: List[WatchRule]
     telegram: TelegramConfig
     config_errors: List[str] = field(default_factory=list)

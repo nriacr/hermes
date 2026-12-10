@@ -26,15 +26,18 @@
       group.hidden = shown === 0;
       if (searchText) group.open = shown > 0;
     });
+    countPicks();
   };
   watchSearch?.addEventListener('input', refreshWatchList);
 
-  // Prices show thousands separators while typing: 100000 -> 100.000.
+  // Prices show thousands separators while typing: 100000 -> 100.000; Turkish kuruş (,00) is dropped.
   document.addEventListener('input', (event) => {
     const field = event.target;
     if (!field.matches?.("input[name$='_target_price'], input[name$='_minimum_price']")) return;
-    const digitsAfterCaret = field.value.slice(field.selectionStart).replace(/\D/g, '').length;
-    const digits = field.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    const raw = field.value;
+    const trimmed = raw.replace(/,\d{1,2}\s*(?:tl|₺)?\s*$/i, '');
+    const digitsAfterCaret = trimmed.slice(Math.min(field.selectionStart ?? trimmed.length, trimmed.length)).replace(/\D/g, '').length;
+    const digits = trimmed.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
     field.value = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     let caret = field.value.length;
     for (let seen = 0; caret > 0 && seen < digitsAfterCaret; caret -= 1) if (/\d/.test(field.value[caret - 1])) seen += 1;
@@ -75,7 +78,7 @@
     return chosen;
   };
   // One size box per chosen size; choosing one opens the next. Saved as "M; L".
-  const renderSizes = (root, chosen) => {
+  const renderSizes = (root, chosen, focusIndex = -1) => {
     const boxes = root.querySelector('[data-size-boxes]');
     if (!boxes) return;
     const sizeChoices = root.sizeChoices || [];
@@ -90,11 +93,15 @@
       select.value = value;
       select.addEventListener('change', () => {
         const next = [...boxes.querySelectorAll('select')].map((box) => box.value).filter(Boolean);
-        renderSizes(root, [...new Set(next)]);
+        renderSizes(root, [...new Set(next)], position);
       });
       label.appendChild(select);
       boxes.appendChild(label);
     });
+    if (focusIndex >= 0) {
+      const selects = boxes.querySelectorAll('select');
+      (selects[Math.min(focusIndex, selects.length - 1)])?.focus();
+    }
     root.querySelector('[data-sizes]').value = chosen.join('; ');
   };
   // A value is out of stock only when no variant with it is in stock.
@@ -118,7 +125,7 @@
       });
       table.appendChild(grid);
     }
-    table.hidden = !variants.length;
+    table.hidden = variants.length <= 1;
   };
   // Out-of-stock values stay choosable: the card waits for them to come back. A saved value the page
   // no longer lists stays too, so a choice is never dropped silently.
@@ -158,9 +165,23 @@
   };
 
   let lastCheck = null;
-  const showProduct = (data) => {
+  const showProduct = (data, { reset = true } = {}) => {
     lastCheck = data;
     const body = newWatch.querySelector('[data-new-body]');
+    if (reset) {
+      newWatch.querySelectorAll('[data-site-option]').forEach((node) => {
+        node.querySelectorAll("input[type='checkbox']").forEach((box) => { box.checked = box.defaultChecked; });
+        node.querySelectorAll("input:not([type='checkbox']), select").forEach((field) => {
+          if (field.name && field.name.endsWith('_active')) return;
+          if (field.tagName === 'SELECT') {
+            const defIdx = [...field.options].findIndex((opt) => opt.defaultSelected);
+            field.selectedIndex = defIdx >= 0 ? defIdx : 0;
+          } else {
+            field.value = field.defaultValue;
+          }
+        });
+      });
+    }
     newWatch.querySelector('[data-product-title]').textContent = data.title || '';
     const variants = data.variants || [];
     const priced = variants.filter((item) => item.price);
@@ -194,7 +215,7 @@
     renderChips(newWatch, data, data.defaults || {});
     renderSizes(newWatch, []);
     const nameField = newWatch.querySelector('[data-product-name]');
-    if (nameField && (!nameField.value || !data.search)) nameField.value = data.search ? nameField.value : (options.has('model') ? '' : data.title || '');
+    if (nameField) nameField.value = data.search ? (reset ? '' : nameField.value) : (options.has('model') ? '' : data.title || '');
     body.hidden = false;
   };
   // The check runs on Hermes in the background; ask for its result until it is ready.
@@ -203,12 +224,16 @@
     const ask = async (fields) => {
       const response = await fetch(newWatch.dataset.checkPath, { method: 'POST', body: new URLSearchParams({ ...fields, csrf_token: csrf }),
                                                                  credentials: 'same-origin' });
+      if (response.status === 401 || response.status === 403) throw new Error('Oturum süresi doldu; sayfayı yenile.');
       try { return await response.json(); } catch { throw new Error('Hermes yanıt vermedi; tekrar dene.'); }
     };
     const { job, error: startError } = await ask({ url });
     if (!job) throw new Error(startError || 'Sayfa okunamadı.');
     let data;
+    let polls = 0;
     do {
+      if (polls >= 80) throw new Error('Sayfa okuma zaman aşımına uğradı; tekrar dene.');
+      polls += 1;
       await new Promise((resolve) => { setTimeout(resolve, 1500); });
       data = await ask({ job });
     } while (data.pending);
@@ -247,16 +272,20 @@
     }
   }, true);
   const checkLink = async (button) => {
-    const url = newWatch.querySelector('[data-check-url]').value.trim();
-    const error = newWatch.querySelector('[data-check-error]');
-    const body = newWatch.querySelector('[data-new-body]');
+    const targetForm = newWatch;
+    const url = targetForm.querySelector('[data-check-url]').value.trim();
+    const error = targetForm.querySelector('[data-check-error]');
+    const body = targetForm.querySelector('[data-new-body]');
     error.hidden = true;
     if (!url) return;
     button.disabled = true;
     button.replaceChildren(element('span', 'spinner'), 'Okunuyor');
     try {
-      showProduct(await readLink(url));
+      const data = await readLink(url);
+      if (targetForm !== newWatch) return;
+      showProduct(data);
     } catch (problem) {
+      if (targetForm !== newWatch) return;
       body.hidden = true;
       error.textContent = problem.message || 'Sayfa okunamadı.';
       error.hidden = false;
@@ -350,7 +379,7 @@
     openForm(row.dataset.index);
     const values = {};
     row.querySelectorAll('input[type=hidden]').forEach((copy) => { values[copy.name] = copy.value; });
-    if (row.checkData) showProduct(row.checkData);
+    if (row.checkData) showProduct(row.checkData, { reset: false });
     newWatch.querySelectorAll('input[name], select[name]').forEach((field) => {
       if (field.type === 'checkbox') field.checked = field.name in values;
       else if (field.name in values) field.value = values[field.name];
@@ -423,7 +452,7 @@
   });
 
   // Searching the list or ticking cards for bulk actions changes nothing by itself.
-  const changes = (event) => !event.target.matches('#watch-search, [data-bulk-pick], [data-check-url]');
+  const changes = (event) => !event.target.matches('#watch-search, [data-bulk-pick], [data-bulk-priority], [data-check-url]');
   settingsForm?.addEventListener('input', (event) => { if (changes(event)) setDirty(true); });
   settingsForm?.addEventListener('change', (event) => { if (changes(event)) setDirty(true); });
   window.addEventListener('beforeunload', (event) => {
@@ -492,7 +521,7 @@
   document.addEventListener('pointermove', (event) => {
     if (!drag) return;
     const { card, list } = drag;
-    const others = [...list.children].filter((item) => item !== card);
+    const others = [...list.children].filter((item) => item !== card && !item.hidden);
     const bounds = list.getBoundingClientRect();
     const height = card.getBoundingClientRect().height;
     // Only vertical, and never outside the site's own list.
@@ -523,6 +552,12 @@
   const savingTitle = document.getElementById('saving-title');
   const savingMessage = document.getElementById('saving-message');
   settingsForm?.addEventListener('submit', (event) => {
+    if (newWatch) {
+      const body = newWatch.querySelector('[data-new-body]');
+      if (body?.hidden) {
+        newWatch.querySelectorAll('input[name], select[name]').forEach((field) => { field.disabled = true; });
+      }
+    }
     const button = event.submitter;
     if (button) {
       button.classList.add('is-submitting');

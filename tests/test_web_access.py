@@ -398,3 +398,57 @@ class OpenHttpWarningTests(AccessCase):
         self.assertIn("HTTP (şifresiz bağlantı)", shown)
         self.assertIn("notice-warn", shown)
         self.assertNotIn("şifresiz bağlantı", hidden)
+
+
+class HardeningRegressionTests(AccessCase):
+    def test_public_failures_accumulate_across_61s_while_ingress_expires_after_60s(self):
+        self.access.configure("0123")
+        for _ in range(4):
+            self.assertFalse(self.access.verify("9999", "ingress"))
+            self.assertFalse(self.access.verify("9999", "public"))
+            self.now += 61
+        self.assertFalse(self.access.verify("9999", "ingress"))
+        self.assertEqual(self.access.retry_after("ingress"), 0)
+        self.assertFalse(self.access.verify("9999", "public"))
+        self.assertEqual(self.access.retry_after("public"), 60)
+        self.now += 61
+        for _ in range(4):
+            self.assertFalse(self.access.verify("9999", "public"))
+            self.now += 61
+        self.assertFalse(self.access.verify("9999", "public"))
+        self.assertEqual(self.access.retry_after("public"), 300)
+
+    def test_public_anonymous_flood_never_evicts_ingress_challenge(self):
+        ingress_scope = "/api/hassio_ingress/test"
+        ingress_token, ingress_session = self.access.create_session(ingress_scope)
+        for _ in range(MAX_SESSIONS * 2):
+            self.access.create_session("/public/test-link")
+        self.assertIs(self.access.session(f"hermes_session={ingress_token}", ingress_scope), ingress_session)
+
+    def test_malformed_sibling_cookie_does_not_drop_session(self):
+        cookie, _ = self.unlock()
+        malformed_header = f"bad;cookie=[1]; {cookie}; other=val"
+        self.assertEqual(self.request("/runtime", cookie=malformed_header).status, 200)
+
+    def test_failed_unlock_discards_challenge_csrf(self):
+        self.access.configure("0123")
+        cookie, csrf = self.challenge()
+        bad = self.request("/auth/unlock", method="POST", fields={"pin": "9999", "csrf_token": csrf}, cookie=cookie)
+        self.assertEqual(bad.status, 401)
+        replay = self.request("/auth/unlock", method="POST", fields={"pin": "0123", "csrf_token": csrf}, cookie=cookie)
+        self.assertEqual(replay.status, 403)
+
+    def test_security_headers_boot_header_and_statistics_lock_button(self):
+        self.write_options = lambda *_: None
+        health = self.request("/health")
+        self.assertEqual(health.payload, b"ok\n")
+        self.assertTrue(health.headers.get("X-Hermes-Boot"))
+        manifest = self.request("/manifest.webmanifest")
+        self.assertEqual(manifest.headers.get("Cache-Control"), "private, max-age=86400")
+        cookie, _ = self.unlock()
+        with patch.object(server, "render_statistics_page", return_value=b"<html><body>ok</body></html>") as render:
+            resp = self.router.handle(server.Request("GET", "/statistics", "/public/test-link", {},
+                                                     cookie=cookie, cookie_path="/public/test-link", secure=False))
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(render.call_args.kwargs["open_http"])
+        self.assertIn("Kilitle", render.call_args.kwargs["lock_button"])

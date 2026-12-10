@@ -1,7 +1,9 @@
 import os
+import secrets
 from pathlib import Path
 
-APP_VERSION = "4.45.3"
+APP_VERSION = "4.45.4"
+PROCESS_BOOT_ID = secrets.token_hex(6)
 
 # Persistent add-on data. File names are a public interface: 2.x releases read
 # the same files, so a rollback never loses history or notification state.
@@ -51,18 +53,18 @@ SITE_LABELS = {
     SITE_IKEA: "IKEA",
     SITE_MEDIAMARKT: "MediaMarkt",
 }
-# Host fragments are checked in this order; "amazon" stays last because other
-# hosts never contain it, while a broad match must not shadow a specific site.
-SITE_HOST_MARKERS = (
-    ("hepsiburada", SITE_HEPSIBURADA),
-    ("trendyol", SITE_TRENDYOL),
-    ("network", SITE_NETWORK),
-    ("beymenclub", SITE_BEYMENCLUB),
-    ("zara", SITE_ZARA),
-    ("hm.com", SITE_HM),
-    ("togg", SITE_TOGG),
-    ("ikea", SITE_IKEA),
-    ("amazon", SITE_AMAZON),
+# Allowed domain suffixes checked per site (exact match or subdomain).
+SITE_HOST_DOMAINS = (
+    (("hepsiburada.com",), SITE_HEPSIBURADA),
+    (("trendyol.com",), SITE_TRENDYOL),
+    (("network.com.tr",), SITE_NETWORK),
+    (("beymenclub.com",), SITE_BEYMENCLUB),
+    (("zara.com",), SITE_ZARA),
+    (("hm.com",), SITE_HM),
+    (("togg.com.tr",), SITE_TOGG),
+    (("ikea.com.tr",), SITE_IKEA),
+    (("mediamarkt.com.tr",), SITE_MEDIAMARKT),
+    (("amazon.com.tr", "amazon.com", "amazon.de", "amazon.co.uk"), SITE_AMAZON),
 )
 # Zara and H&M cards without a group are shown under this group.
 

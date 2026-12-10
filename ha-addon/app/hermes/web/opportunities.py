@@ -15,7 +15,7 @@ from ..constants import DATABASE_PATH, STATE_PATH, SUMMARY_PATH
 from ..history import _read, read_prices_by_key
 from ..monitor import summary as summary_ops
 from ..storage import load_json
-from ..utils import format_tl, parse_iso_datetime
+from ..utils import format_tl, parse_iso_datetime, safe_http_url
 from .pages import site_avatar, site_theme_class
 
 LIST_LIMIT = 100
@@ -162,10 +162,13 @@ def render_rows(items: List[SentOpportunity], current: Current) -> str:
         now = f" · şimdi {escape(format_tl(listed, with_currency=True))}" if listed is not None else ""
         kind = "" if item.kind == "target" else f"{escape(KIND_LABELS[item.kind])} · "
         held, ended = held_line(item)
+        safe_url = safe_http_url(item.url)
+        title_html = (f"<a href='{escape(safe_url, quote=True)}' target='_blank' rel='noopener noreferrer'>{escape(item.product)}</a>"
+                      if safe_url else escape(item.product))
         rows.append(
             f"<li class='ov-row ov-hist {site_theme_class(site)}'>"
             f"{site_avatar(site)}<div class='ov-tx'>"
-            f"<h4><a href='{escape(item.url, quote=True)}' target='_blank' rel='noopener noreferrer'>{escape(item.product)}</a></h4>"
+            f"<h4>{title_html}</h4>"
             f"<span>{escape(item.sent_at.strftime('%d.%m %H:%M'))} · {escape(site)}{seller}</span>"
             f"<span>{depo}{kind}hedef {escape(target)}{now}</span></div>"
             f"<div class='ov-hist-side'><b>{escape(price)}</b><small>{escape(held)}</small><small>{escape(ended)}</small></div></li>")

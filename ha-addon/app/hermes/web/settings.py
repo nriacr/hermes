@@ -16,7 +16,7 @@ from ..config import (
     DEFAULT_TELEGRAM_CHANNELS, WATCH_URL_FIELDS, format_variant_filter, options_with_defaults, parse_variant_filter, read_options, watch_urls,
 )
 from ..constants import (
-    APP_VERSION, DEFAULT_PRIORITY, DEFAULT_REQUEST_TIMEOUT_SECONDS, PRIORITIES, PRIORITY_DESCRIPTIONS, PRIORITY_LABELS, STATE_PATH, SUMMARY_PATH, SITE_LABELS, normalize_priority, site_priorities, site_priority, CARD_PRIORITIES,
+    APP_VERSION, DEFAULT_PRIORITY, DEFAULT_REQUEST_TIMEOUT_SECONDS, PRIORITIES, PRIORITY_DESCRIPTIONS, PRIORITY_LABELS, PROCESS_BOOT_ID, STATE_PATH, SUMMARY_PATH, SITE_LABELS, normalize_priority, site_priorities, site_priority, CARD_PRIORITIES,
 )
 from ..errors import HermesError
 from ..logging_utils import log
@@ -29,6 +29,7 @@ from .dashboard import priority_dot
 from .pages import link, render_notice, render_page, render_tool_actions, confirm_script_tag
 
 OTHER_SITE = "Diğer"
+TIME_PATTERN = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 # Card options each site shows besides the common ones.
 SITE_OPTIONS = {provider.site: provider.card_options + (("silent",) if provider.allows_silent else ())
                 for provider in PROVIDER_TYPES}
@@ -267,15 +268,19 @@ def _edit_variants(item, site, search) -> str:
 
 def _time_field(prefix, name, label, value) -> str:
     """A 24-hour time as two selects (hour, minute in 5-minute steps) in one pill; a hidden field holds "HH:MM"."""
-    hour, _, minute = str(value or "00:00").partition(":")
-    hour, minute = hour.zfill(2), minute.zfill(2)
+    raw = str(value or "00:00").strip()
+    if TIME_PATTERN.fullmatch(raw):
+        hour, minute = raw.split(":", 1)
+    else:
+        hour, minute = "00", "00"
     minutes = sorted({f"{step:02d}" for step in range(0, 60, 5)} | {minute})
     options = lambda values, chosen: "".join(  # noqa: E731
-        f"<option value='{item}'{' selected' if item == chosen else ''}>{item}</option>" for item in values)
+        f"<option value='{escape(item, quote=True)}'{' selected' if item == chosen else ''}>{escape(item)}</option>"
+        for item in values)
     return (f"<label class='time-pick' data-time-pick>{escape(label)}<span class='time-pill'>"
-            f"<select data-time-hour aria-label='{escape(label)} saat'>{options([f'{h:02d}' for h in range(24)], hour)}</select>"
-            f"<b>:</b><select data-time-minute aria-label='{escape(label)} dakika'>{options(minutes, minute)}</select></span>"
-            f"<input type='hidden' name='{escape(prefix + name, quote=True)}' value='{hour}:{minute}'></label>")
+            f"<select data-time-hour aria-label='{escape(label, quote=True)} saat'>{options([f'{h:02d}' for h in range(24)], hour)}</select>"
+            f"<b>:</b><select data-time-minute aria-label='{escape(label, quote=True)} dakika'>{options(minutes, minute)}</select></span>"
+            f"<input type='hidden' name='{escape(prefix + name, quote=True)}' value='{escape(hour + ':' + minute, quote=True)}'></label>")
 
 
 def _night_mode(prefix, item) -> str:
@@ -421,9 +426,9 @@ def _telegram_section(options: Dict[str, Any]) -> str:
         "<p>BotFather anahtarını buraya girip kaydet. Bot yalnız mevcut Telegram hesabından gelen özel mesajları kabul eder. "
         "Anahtar kaydedildikten sonra bot sohbetinde Başlat'a basıp ürün bağlantısını paylaşabilirsin.</p>",
         _field("", "api_id", "Telegram API ID", options.get("api_id", "")),
-        _field("", "api_hash", "Telegram API Hash", options.get("api_hash", "")),
+        _field("", "api_hash", "Telegram API Hash (boş bırakırsan mevcut değer korunur)", "", "password"),
         _field("", "phone_number", "Telefon numarası", options.get("phone_number", "")),
-        _field("", "verification_code", "Telegram doğrulama kodu", options.get("verification_code", "")),
+        _field("", "verification_code", "Telegram doğrulama kodu (boş bırakırsan mevcut değer korunur)", "", "password"),
         _field("", "session_name", "Session adı", options.get("session_name", "telegram_keyword_alert")),
         _textarea("", "channels", "Kanallar (her satıra bir kanal)", channels, rows=7),
         _textarea("", "keywords", "Keyword'ler (her satıra bir keyword)", _as_list(options.get("keywords")), rows=5),
@@ -548,6 +553,7 @@ def render_restart_page(base: str, params: Dict[str, List[str]]) -> bytes:
         f"{'Ana ekrana dön' if return_to_main else 'Ayarlar ekranına dön'}</a></div>"
     )
     script = (f"<script id='hermes-restart-script' src='{escape(link(base, 'restart.js'), quote=True)}?v={escape(APP_VERSION)}' defer "
+              f"data-boot-id='{escape(PROCESS_BOOT_ID, quote=True)}' "
               f"data-settings-path='{escape(link(base, 'settings'), quote=True)}' data-return-path='{escape(destination, quote=True)}' "
               f"data-health-path='{escape(link(base, 'health'), quote=True)}'></script>")
     return render_page(base, "settings", "Hermes yeniden başlatılıyor", body, body_class="public ov", scripts=script)
@@ -556,11 +562,11 @@ def render_restart_page(base: str, params: Dict[str, List[str]]) -> bytes:
 # -- saving ---------------------------------------------------------------------------
 
 
-def _price_from_form(value) -> int:
+def _price_from_form(value, label: str = "Hedef fiyat") -> int:
     try:
         return int(parse_decimal(value))
     except Exception as exc:  # noqa: BLE001
-        raise ValueError(f"Hedef fiyat geçersiz: {value!r}") from exc
+        raise ValueError(f"{label} geçersiz: {value!r}") from exc
 
 
 def _card_context(index: int, name: str, urls: List[str]) -> str:
@@ -590,20 +596,23 @@ def build_watch(form: Dict[str, List[str]], index: int) -> Optional[Dict[str, An
     size = _first(form, prefix + "size")
     variant_filter = format_variant_filter(parse_variant_filter(_first(form, prefix + "variant_filter")))
     exclude_terms = _first(form, prefix + "exclude_terms")
+    urls = list(dict.fromkeys(url for field in WATCH_URL_FIELDS if (url := _first(form, prefix + field))))
+    if not any([target, size, *urls]):
+        return None
     priority = _first(form, prefix + "priority", DEFAULT_PRIORITY).casefold()
     if priority == "cycle":  # an already-open pre-update form can still save safely
         priority = normalize_priority(priority)
     if priority not in PRIORITIES or priority not in site_priorities(_watch_site(
             {field: _first(form, prefix + field) for field in WATCH_URL_FIELDS})):
         raise ValueError(f"{_card_context(index, name, [])}: öncelik geçersiz.")
-    urls = list(dict.fromkeys(url for field in WATCH_URL_FIELDS if (url := _first(form, prefix + field))))
-    if not any([target, size, *urls]):
-        return None
     _require_valid_card(_card_context(index, name, urls), name, target, urls)
+    target_int = _price_from_form(target)
+    if target_int <= 0:
+        raise ValueError(f"{_card_context(index, name, urls)}: hedef fiyat sıfırdan büyük olmalı.")
     item: Dict[str, Any] = {
         "id": _first(form, prefix + "id") or uuid.uuid4().hex,
         "name": name,
-        "target_price": _price_from_form(target),
+        "target_price": target_int,
         # Choosing variant values reads the variant family.
         "include_variations": prefix + "include_variations" in form or bool(variant_filter),
         "priority": priority,
@@ -615,12 +624,18 @@ def build_watch(form: Dict[str, List[str]], index: int) -> Optional[Dict[str, An
     if prefix + "test_mode" in form:
         item["test_mode"] = True
     if minimum_price:
-        item["minimum_price"] = _price_from_form(minimum_price)
+        min_int = _price_from_form(minimum_price, "Minimum fiyat")
+        if min_int < 0 or min_int > target_int:
+            raise ValueError(f"{_card_context(index, name, urls)}: minimum fiyat 0 ile hedef fiyat arasında olmalı.")
+        item["minimum_price"] = min_int
     if exclude_terms:
         item["exclude_terms"] = exclude_terms
     if prefix + "night_mode" in form:
-        item.update(night_mode=True, night_start=_first(form, prefix + "night_start") or "23:00",
-                    night_end=_first(form, prefix + "night_end") or "07:00")
+        night_start = _first(form, prefix + "night_start") or "23:00"
+        night_end = _first(form, prefix + "night_end") or "07:00"
+        if not TIME_PATTERN.fullmatch(night_start) or not TIME_PATTERN.fullmatch(night_end) or night_start == night_end:
+            raise ValueError(f"{_card_context(index, name, urls)}: gece modu saatleri geçersiz.")
+        item.update(night_mode=True, night_start=night_start, night_end=night_end)
     if size:
         item["size"] = size
     if variant_filter:
@@ -687,8 +702,12 @@ def _update_telegram_options(options: Dict[str, Any], form) -> None:
         if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{20,}", token):
             raise ValueError("Bot erişim anahtarı geçersiz. BotFather'ın verdiği anahtarı eksiksiz gir.")
         options["telegram_bot_token"] = token
-    for key in ("api_id", "api_hash", "phone_number", "verification_code"):
+    for key in ("api_id", "phone_number"):
         options[key] = _first(form, key)
+    for secret_key in ("api_hash", "verification_code"):
+        submitted = _first(form, secret_key)
+        if submitted:
+            options[secret_key] = submitted
     options["session_name"] = _first(form, "session_name", "telegram_keyword_alert") or "telegram_keyword_alert"
     options["channels"] = _list_from_text(_first(form, "channels")) or list(DEFAULT_TELEGRAM_CHANNELS)
     options["keywords"] = _list_from_text(_first(form, "keywords"))

@@ -5,6 +5,8 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-12-10 · Agent: Gemini · Hermes 4.45.4: Paket 1 (dış PIN kilitleme/katlama penceresi, ev içi/dış oturum izolasyonu, sıkı link/domain ve saat doğrulaması, Telegram gizli alan maskeleme, CSP/çerez/sunucu sınırları) ve Paket 2 (İstatistikler çubuk/düğme/Kilitle düzeltmeleri, Togg `test_mode` şema eklemesi, fiyat yapıştırma kuruş temizliği, yeniden başlatma boot-ID kontrolü ve `?saved=ok` mesajı, 5xx ağ kesintisinde form koruması, iPhone 17 Pro Max ekran/tablo/grafik düzeltmeleri). 870 test + check.sh geçti. Yedek: 27e656da (ek tam yedek) ve 0fa3b319 (günlük şifreli yedek, 05:33 TSİ). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 900e0ee.
+
 - 2026-12-09 · Agent: Codex · Hermes kök devralma belgeleri hazırlandı. Kaynak 4.45.3 ve Supervisor 4.45.3 started doğrulandı. Belge değişikliği, runtime veya veri kurulumu yok.
 
 - 2026-11-29 · Agent: Claude · Hermes 4.45.0: standart arama kartlarına 3 dk tarama süresi seçeneği (Togg listesi değişmedi). 858 test geçti. Kaynak e57b4a0 canlı: sürüm 4.45.0 çalışıyor, sağlık ok, okuma çevrimleri hatasız sürüyor. Kurulum betiğinin son ölçüm adımı (ha-ws WebSocket) bu oturumdan bağlanamadığı için tamamlanmadı; tam yedek 5f621a87, geri dönüş sh tools/rollback_rpi.sh 5f621a87.
