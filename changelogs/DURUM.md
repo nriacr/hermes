@@ -5,7 +5,7 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
-- 2026-12-10 · Agent: Gemini · Hermes 4.45.4: Paket 1 (dış PIN kilitleme/katlama penceresi, ev içi/dış oturum izolasyonu, sıkı link/domain ve saat doğrulaması, Telegram gizli alan maskeleme, CSP/çerez/sunucu sınırları) ve Paket 2 (İstatistikler çubuk/düğme/Kilitle düzeltmeleri, Togg `test_mode` şema eklemesi, fiyat yapıştırma kuruş temizliği, yeniden başlatma boot-ID kontrolü ve `?saved=ok` mesajı, 5xx ağ kesintisinde form koruması, iPhone 17 Pro Max ekran/tablo/grafik düzeltmeleri). 870 test + check.sh geçti. Yedek: 27e656da (ek tam yedek) ve 0fa3b319 (günlük şifreli yedek, 05:33 TSİ). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 900e0ee.
+- 2026-12-10 · Agent: Gemini · Hermes 4.45.4 (5a62517) canlı: Paket 1 (dış PIN kilitleme/katlama penceresi, ev içi/dış oturum izolasyonu, sıkı link/domain ve saat doğrulaması, Telegram gizli alan maskeleme, CSP/çerez/sunucu sınırları) ve Paket 2 (İstatistikler çubuk/düğme/Kilitle düzeltmeleri, Togg `test_mode` şema eklemesi, fiyat yapıştırma kuruş temizliği, yeniden başlatma boot-ID kontrolü ve `?saved=ok` mesajı, 5xx ağ kesintisinde form koruması, iPhone 17 Pro Max ekran/tablo/grafik düzeltmeleri). 870 test + check.sh geçti; canlı 4.45.4 started, sağlıklı, `/health` 200 OK (`X-Hermes-Boot`), 24 kart / 556 durum / 2163 fiyat noktası korundu, Network/MediaMarkt/Trendyol okumaları doğrulandı. Yedek: 27e656da (ek tam yedek) ve 0fa3b319 (günlük şifreli yedek, 05:33 TSİ). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 900e0ee.
 
 - 2026-12-09 · Agent: Codex · Hermes kök devralma belgeleri hazırlandı. Kaynak 4.45.3 ve Supervisor 4.45.3 started doğrulandı. Belge değişikliği, runtime veya veri kurulumu yok.
 
