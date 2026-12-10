@@ -65,12 +65,11 @@ olmayı gerektiren yollar kullanıcı kararıyla reddedildi.
 
 ## Geliştirme notları
 
-- Canlı Hermes verisini okumak: ha-ssh eklentisinde docker/python yok. Eklenti yalnız yedeği alınır
-  (`ha backups new --app <hermes> ...`), tar Mac'e alınıp `data/hermes.db` okunur (durum anlık görüntüsü
+- Canlı Hermes verisini okumak (ha-ssh sınırları için Alfred `tarifler/canli-degisiklik.md`): Hermes eklentisinin
+  yedeği alınır (`ha backups new --app <hermes> ...`), tar Mac'e alınıp `data/hermes.db` okunur (durum anlık görüntüsü
   `b"HZ1"+zlib`); kart seçenekleri `ha apps info <hermes> --raw-json`. İşi bitince yedek silinir.
 - `.venv` dosyaları iCloud'a boşaltılırsa (`ls -lO` ile `dataless`) `tools/check.sh` ve `import hermes` sıfır
   CPU ile asılır; geçici venv (`requirements-dev.txt` + `ha-addon/app/requirements.txt`) ve `PYTHON`/`RUFF`
-  değişkenleriyle çalıştırılır. `install_rpi.sh` yalnız `hermes-work` içinden çalışır. Kurulumda `ha store reload`
-  ssh'ı asılı bırakabilir: Supervisor günlüğünde "Loading apps from store" görününce ssh sonlandırılır, yükleme
-  arka planda biter, komut yeniden çalıştırılır.
+  değişkenleriyle çalıştırılır. `install_rpi.sh` yalnız `hermes-work` içinden çalışır. Kurulumda ssh `ha store reload`
+  üzerinde asılırsa Alfred notundaki adımlar uygulanır.
 - Disk yazma ölçümü için "Yazma özeti" günlük satırına bakılır; Ekim 2026'da Hermes diske ~0,77 MB/dk yazıyordu.
