@@ -2447,3 +2447,36 @@ class WarehouseRowTests(unittest.TestCase):
         candidates = extract_result_candidates(search_html, 10)
         self.assertEqual([c.price for c in candidates], [Decimal("3000.00"), Decimal("15499")])
         self.assertEqual([c.is_warehouse for c in candidates], [False, True])
+
+    def test_paket4_base_and_store_parser_guards(self):
+        from hermes.providers.base import excluded_term_in_title, in_night_window, outside_variant_filter
+        from hermes.providers.product_page import explicit_price
+
+        w = WatchRule(name="x", site="hm", url="https://www2.hm.com/x", target_price=Decimal(1),
+                      excluded_terms=["---", ""], night_start="23:00", night_end="23:00",
+                      variant_filter={"Renk": ["Siyah / Beyaz"]})
+        self.assertEqual(excluded_term_in_title(w, "Normal Ürün"), "")
+        self.assertFalse(in_night_window(w))
+        self.assertEqual(outside_variant_filter(w, "Tişört / Siyah / Beyaz / M", whole_parts=True), "")
+        self.assertIsNone(explicit_price({"offers": {"price": "0", "priceCurrency": "TRY"}}))
+        self.assertIsNone(explicit_price({"offers": {"price": "100", "priceCurrency": "USD"}}))
+
+        hm_oos_html = '<script type="application/json">{"name":"Kazak","price":"500 TL","available":false}</script>'
+        with self.assertRaises(HermesError):
+            extract_hm_offers(hm_oos_html, source_url="https://www2.hm.com/tr_tr/productpage.1.html")
+
+        with self.assertRaises(HermesError) as zara_err:
+            extract_zara_offers("<html><body>Boş</body></html>", source_url="https://www.zara.com/tr/tr/p")
+        self.assertNotIsInstance(zara_err.exception, OutOfStockHermesError)
+
+        zara_usd_html = '<script type="application/ld+json">{"@type":"Product","name":"Coat","offers":{"@type":"Offer","price":"100","priceCurrency":"USD","availability":"InStock"}}</script>'
+        with self.assertRaises(OutOfStockHermesError):
+            extract_zara_offers(zara_usd_html, source_url="https://www.zara.com/tr/tr/p")
+
+        beymen_oos = '<script type="application/ld+json">{"@type":"Product","name":"Ceket","offers":{"@type":"Offer","price":"1000","priceCurrency":"TRY","availability":"https://schema.org/OutOfStock"}}</script>'
+        with self.assertRaises(OutOfStockHermesError):
+            extract_beymenclub_offer(beymen_oos, source_url="https://www.beymenclub.com/tr/p_test")
+
+        network_oos = '<script type="application/ld+json">{"@type":"Product","name":"Gömlek","offers":{"@type":"Offer","price":"1000","priceCurrency":"TRY","availability":"https://schema.org/OutOfStock"}}</script>'
+        with self.assertRaises(OutOfStockHermesError):
+            extract_network_offer(network_oos, source_url="https://www.network.com.tr/p_test")

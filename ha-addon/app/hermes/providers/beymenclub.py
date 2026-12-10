@@ -4,6 +4,7 @@ Network benzeri sepet kampanyalarini onceleyerek, normal fiyatla karismasini
 engeller. Bu kurallar baska saglayicilardan tamamen bagimsiz tutulur.
 """
 
+import contextlib
 import json
 import re
 from typing import Any, Dict, List, Optional
@@ -25,7 +26,7 @@ from .base import (
     soup_from_html,
 )
 from .http import curl_requests, decode_response_text, read_site_html
-from .product_page import product_json, explicit_price, visible_price, scoped_soup
+from .product_page import product_json, explicit_price, visible_price, scoped_soup, unavailable
 from .size_availability import requested_size_state, size_matches
 
 BEYMENCLUB_SELECTORS = [
@@ -49,7 +50,7 @@ BEYMENCLUB_BASKET_PATTERNS = [
         re.IGNORECASE | re.DOTALL,
     ),
     re.compile(
-        rf"\d+\s*ve\s*(?:üzeri|uzeri).*?sepette\s*"
+        rf"\d+\s*ve\s*(?:üzeri|uzeri).{{0,120}}?sepette\s*"
         rf"(?P<price>{PRICE_PATTERN})\s*tl",
         re.IGNORECASE | re.DOTALL,
     ),
@@ -67,9 +68,11 @@ def _extract_basket_price(soup):
     for pattern in BEYMENCLUB_BASKET_PATTERNS:
         for match in pattern.finditer(text):
             try:
-                candidates.append(parse_decimal(match.group("price")))
+                price = parse_decimal(match.group("price"))
             except HermesError:
                 continue
+            if price > 0:
+                candidates.append(price)
     return min(candidates) if candidates else None
 
 
@@ -114,16 +117,19 @@ def extract_offer(html: str, source_url: str = "") -> OfferResult:
     soup = scoped_soup(soup_from_html(html))
     title = extract_title(soup) or ""
     product = product_json(soup, title, source_url)
-    jsonld_price = explicit_price(product) if product else None
     title = title or (product or {}).get("name") or "Beymen Club urunu"
+    if product and unavailable(product):
+        raise OutOfStockHermesError("Beymen Club ürünü stokta yok.", title, source_url)
+    jsonld_price = explicit_price(product) if product else None
+    basket_price = _extract_basket_price(soup)
 
     for price in (
-        _extract_basket_price(soup),
+        basket_price,
         jsonld_price,
         visible_price(soup, BEYMENCLUB_SELECTORS + ["head meta[property='product:price:amount']", "head meta[property='og:price:amount']"]),
     ):
         if price is not None:
-            campaign = _extract_basket_price(soup) == price
+            campaign = basket_price == price
             return OfferResult(title=title, price=price, seller=None, url=source_url or None,
                 source="product-campaign" if campaign else "selected-product-price",
                 conditions="Üründe gösterilen sepet/adet kampanyası" if campaign else "")
@@ -204,25 +210,40 @@ def _attempt_label(method: str, exc: Exception) -> str:
     return f"{method}:{getattr(exc, 'status_code', None) or exc.__class__.__name__}"
 
 
+def _close_session(client) -> None:
+    close = getattr(client, "close", None)
+    if callable(close):
+        with contextlib.suppress(Exception):
+            close()
+
+
 def fetch_beymenclub_page(session: requests.Session, url: str, timeout: int):
     """Fetch Beymen Club through its WAF-friendly, site-specific request path."""
     last_error: Optional[Exception] = None
     attempts: List[str] = []
-    for method, client in (("requests", session), ("requests_fresh", CountedSession())):
-        try:
-            return _get_page(client, url, timeout)
-        except Exception as exc:  # noqa: BLE001
-            last_error = exc
-            attempts.append(_attempt_label(method, exc))
+    fresh_session = CountedSession()
+    try:
+        for method, client in (("requests", session), ("requests_fresh", fresh_session)):
+            try:
+                return _get_page(client, url, timeout)
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                attempts.append(_attempt_label(method, exc))
+    finally:
+        _close_session(fresh_session)
     if curl_requests is not None:
+        curl_session = None
         try:
-            response = count_curl(curl_requests.Session().get(
+            curl_session = curl_requests.Session()
+            response = count_curl(curl_session.get(
                 url, headers=beymenclub_headers(url), timeout=timeout, allow_redirects=True, impersonate="chrome124"
             ))
             return _checked_page(response, url)
         except Exception as exc:  # noqa: BLE001
             last_error = exc
             attempts.append(_attempt_label("curl", exc))
+        finally:
+            _close_session(curl_session)
     if attempts:
         log(f"Beymen Club teşhis: deneme={len(attempts)} | akis={' > '.join(attempts)} | url={url}")
     if last_error is not None:
@@ -248,10 +269,17 @@ def _summary_headers(product_url: str) -> Dict[str, str]:
     return headers
 
 
-def _get_size_summary(session, product_url: str, product_id: int, timeout: int) -> Dict[str, Any]:
+def _get_size_summary(
+    session, product_url: str, product_id: int, timeout: int, *, use_count_curl: bool = False
+) -> Dict[str, Any]:
     parsed = urlsplit(product_url)
+    host = (parsed.hostname or "").casefold()
+    if parsed.scheme != "https" or host not in {"www.beymenclub.com", "beymenclub.com"}:
+        raise HermesError("Beymen Club ürün bağlantısı geçersiz.")
     summary_url = f"{parsed.scheme}://{parsed.netloc}/sf-api/api/product/{product_id}/productsummary"
-    response = count_curl(session.post(summary_url, headers=_summary_headers(product_url), timeout=timeout, allow_redirects=True))
+    response = session.post(summary_url, headers=_summary_headers(product_url), timeout=timeout, allow_redirects=True)
+    if use_count_curl:
+        response = count_curl(response)
     if response.status_code == 403:
         raise HttpStatusHermesError(403, summary_url)
     response.raise_for_status()
@@ -280,7 +308,10 @@ def fetch_beymenclub_size_summary(session: requests.Session, product_url: str, p
     except Exception as exc:  # noqa: BLE001
         last_error = exc
         attempts.append(_attempt_label("requests_fresh", exc))
+    finally:
+        _close_session(fresh_session)
     if curl_requests is not None:
+        curl_session = None
         try:
             curl_session = curl_requests.Session()
             response = count_curl(curl_session.get(
@@ -288,10 +319,12 @@ def fetch_beymenclub_size_summary(session: requests.Session, product_url: str, p
                 allow_redirects=True, impersonate="chrome124",
             ))
             _checked_page(response, product_url)
-            return _get_size_summary(curl_session, product_url, product_id, timeout)
+            return _get_size_summary(curl_session, product_url, product_id, timeout, use_count_curl=True)
         except Exception as exc:  # noqa: BLE001
             last_error = exc
             attempts.append(_attempt_label("curl", exc))
+        finally:
+            _close_session(curl_session)
     if attempts:
         log(f"Beymen Club beden teşhis: deneme={len(attempts)} | akis={' > '.join(attempts)} | url={product_url}")
     if isinstance(last_error, HttpStatusHermesError):

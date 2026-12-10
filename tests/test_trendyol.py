@@ -327,6 +327,26 @@ class TrendyolProviderTests(unittest.TestCase):
         watch = WatchRule(name="Nevresim", site="trendyol", url=URL, target_price=Decimal(2000))
         self.assertEqual(TrendyolProvider().read(watch, ctx, WatchRead())[0].price, Decimal("1799"))
 
+    def test_trendyol_paket4_selected_variant_fallback_currency_inspect_and_all_oos_read(self):
+        data = trendyol.page_product(page(price(1000, plus=900), [("4", True), ("4-6 Yaş", True)], plus_eligible=True))
+        data["variants"][0]["isSelected"] = True
+        del data["variants"][0]["price"]
+        html = 'window["__envoy__SHARED_PROPS"]=' + json.dumps({"product": data})
+        self.assertEqual(extract_offers(html, URL, size="4")[0].price, Decimal("900"))
+
+        data_oos = trendyol.page_product(page(price(0), [("M", False)], color="Siyah"))
+        data_oos["variants"][0]["price"] = {"value": 0}
+        html_oos = 'window["__envoy__SHARED_PROPS"]=' + json.dumps({"product": data_oos})
+        provider = TrendyolProvider()
+        provider.read_page = Mock(return_value=(html_oos, data_oos))
+        preview = provider.inspect(URL, ReadContext(5, Mock()))
+        self.assertFalse(preview.variants[0].in_stock)
+        self.assertIsNone(preview.variants[0].price)
+
+        rule = WatchRule(name="Üst", site="trendyol", url=URL, target_price=Decimal(2000), variant_filter={"Renk": ["Siyah"]})
+        with self.assertRaises(OutOfStockHermesError):
+            provider.read(rule, ReadContext(5, Mock()), WatchRead())
+
 
 if __name__ == "__main__":
     unittest.main()

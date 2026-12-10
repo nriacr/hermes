@@ -22,7 +22,7 @@ from ..traffic import count_curl
 from ..utils import build_headers, normalize_offer_text, format_tl as whole_tl, parse_decimal
 from .base import Provider, outside_variant_filter, soup_from_html
 from .http import curl_requests, fetch_with_retries, read_site_html
-from .size_availability import size_matches
+from .size_availability import clean_size, size_matches
 
 # Nuri is a Trendyol Plus member: Plus prices and Plus coupons are his payable prices.
 PLUS_MEMBER = True
@@ -198,14 +198,14 @@ def page_prices(product: dict) -> tuple[Decimal, Decimal, str]:
     """(payable price, base the coupon applies to, how the price was reached)."""
     winner = (product.get("merchantListing") or {}).get("winnerVariant") or {}
     prices = winner.get("price") or {}
-    if prices.get("currency", "TRY") != "TRY":
+    if str(prices.get("currency") or "TRY").strip().upper() != "TRY":
         raise PriceUnavailableHermesError("Trendyol fiyatı TL değil.")
     price = _amount(prices.get("discountedPrice")) or _amount(prices.get("sellingPrice"))
-    if price is None:
+    if price is None or price <= 0:
         raise PriceUnavailableHermesError("Trendyol ürününe ait fiyat doğrulanamadı.")
     note = f"sayfa fiyatı {format_tl(price, with_currency=True)}"
     plus = _amount(prices.get("tyPlusCouponApplicablePrice"))
-    if PLUS_MEMBER and winner.get("isTyPlusEligible") and plus is not None and plus < price:
+    if PLUS_MEMBER and winner.get("isTyPlusEligible") and plus is not None and 0 < plus < price:
         return plus, plus, f"{note}, Plus'a özel {format_tl(plus, with_currency=True)}"
     return price, _amount(prices.get("couponApplicablePrice")) or price, note
 
@@ -256,11 +256,14 @@ def page_sizes(product: dict) -> list[tuple[str, bool]]:
 
 def size_price(product: dict, variant: dict) -> tuple[Decimal, Decimal, str]:
     """Use the size's own price; the selected size may also carry a Plus offer."""
-    value = _amount(variant.get("price"))
-    if value is None:
-        raise PriceUnavailableHermesError(f"Trendyol beden fiyatı doğrulanamadı: {variant.get('value', '')}")
     if variant.get("isSelected"):
         return page_prices(product)
+    winner_prices = ((product.get("merchantListing") or {}).get("winnerVariant") or {}).get("price") or {}
+    if str(winner_prices.get("currency") or "TRY").strip().upper() != "TRY":
+        raise PriceUnavailableHermesError("Trendyol fiyatı TL değil.")
+    value = _amount(variant.get("price"))
+    if value is None or value <= 0:
+        raise PriceUnavailableHermesError(f"Trendyol beden fiyatı doğrulanamadı: {variant.get('value', '')}")
     return value, value, f"beden fiyatı {format_tl(value)}"
 
 
@@ -282,8 +285,15 @@ def extract_offers(html: str, url: str, size: str = "", coupons: Optional[list] 
     sizes = page_sizes(product)
     requested = str(size or "").strip()
     if requested:
+        if product.get("inStock") is False:
+            raise OutOfStockHermesError("Ürün stokta yok.", title, url)
         matching = [item for item in product.get("variants") or []
                     if isinstance(item, dict) and size_matches(item.get("value"), requested)]
+        exact = [
+            item for item in matching
+            if normalize_offer_text(clean_size(item.get("value"))) == normalize_offer_text(clean_size(requested))
+        ]
+        matching = exact or matching
         if not matching:
             raise OutOfStockHermesError(f"Trendyol beden bulunamadı: {requested}", title, url)
         available = [item for item in matching if item.get("inStock")]
@@ -487,7 +497,12 @@ class TrendyolProvider(Provider):
                     sizes.append(size)
                 value = None
                 if available or item.get("price") is not None:
-                    value = size_price(product, item)[0] if size else page_prices(product)[0]
+                    try:
+                        value = size_price(product, item)[0] if size else page_prices(product)[0]
+                    except PriceUnavailableHermesError:
+                        if available:
+                            raise
+                        value = None
                 attributes = {key: value for key, value in (("Renk", color), ("Beden", size)) if value}
                 variants.append(VariantPreview(" / ".join(part for part in (color, size) if part) or title,
                                                value, available, attributes))
@@ -524,4 +539,7 @@ class TrendyolProvider(Provider):
                 if self.keeps_offer(watch, offer):
                     log(f"Trendyol fiyat hesabı: {offer.title} | {offer.price_note}")
                     offers.append(offer)
+        if not offers and outcome.unavailable:
+            first = outcome.unavailable[0]
+            raise OutOfStockHermesError(first["reason"], first["product_title"], first["product_url"])
         return offers

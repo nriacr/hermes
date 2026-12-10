@@ -1001,6 +1001,44 @@ class OtherSiteTests(unittest.TestCase):
         finally:
             provider.close()
 
+    def test_paket4_beymen_and_zara_session_and_host_guards(self):
+        from hermes.providers import beymenclub, zara
+
+        with self.assertRaises(HermesError):
+            beymenclub._get_size_summary(Mock(), "https://evil.example/tr/p_test", 1, 5)
+
+        session = Mock()
+        session.post.return_value = SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"result": {}})
+        with patch.object(beymenclub, "count_curl") as count_mock:
+            beymenclub._get_size_summary(session, "https://www.beymenclub.com/tr/p_test", 1, 5)
+        count_mock.assert_not_called()
+
+        closed = []
+
+        class ClosingSession:
+            def get(self, *_args, **_kwargs):
+                return SimpleNamespace(
+                    status_code=200,
+                    headers={"content-type": "text/html"},
+                    text='<script type="application/ld+json">{}</script>',
+                    content=b'<script type="application/ld+json">{}</script>',
+                    encoding="utf-8",
+                    raise_for_status=lambda: None,
+                )
+
+            def close(self):
+                closed.append(True)
+
+        bad_first = SimpleNamespace(
+            status_code=200, headers={"content-type": "text/html"}, text="<html>empty</html>",
+            content=b"<html>empty</html>", encoding="utf-8", raise_for_status=lambda: None,
+        )
+        first_session = Mock()
+        first_session.get.return_value = bad_first
+        with patch.object(zara, "CountedSession", ClosingSession):
+            zara.fetch_zara_page(first_session, "https://www.zara.com/tr/tr/p", 5)
+        self.assertEqual(closed, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

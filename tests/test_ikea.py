@@ -110,6 +110,16 @@ class IkeaProviderTests(unittest.TestCase):
         self.assertTrue(IkeaProvider.notifies_stock_return)
         self.assertTrue(IkeaProvider.alert_shows_seller)
 
+    def test_ikea_paket4_host_blank_store_and_zero_price_guards(self):
+        from hermes.errors import PriceUnavailableHermesError
+
+        with self.assertRaises(HermesError):
+            product_code("https://evil.example/urun/test-00529398")
+        offer = extract_offer(page(), stocks(online="full"), URL, [""])
+        self.assertEqual(offer.seller, "İnternet Mağazası: Stokta Var")
+        with self.assertRaises(PriceUnavailableHermesError):
+            extract_offer(page(price="0"), stocks(online="full"), URL)
+
 
 if __name__ == "__main__":
     unittest.main()

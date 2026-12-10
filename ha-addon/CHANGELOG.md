@@ -1,5 +1,9 @@
 # Değişiklik günlüğü
 
+## 4.45.6
+
+- Trendyol, H&M, Beymen Club, Network, Zara, MediaMarkt, IKEA ve Togg düzeltmeleri: Trendyol'da seçili bedenin kendi fiyatı eksikken ana fiyat/Plus fiyatının korunması, sıfır/yabancı para birimi fiyatların reddedilmesi ve seçilen tüm renkler stokta değilken doğru stok uyarısı verilmesi sağlandı; H&M, Beymen Club ve Network'te stoksuz ürünlerin stoktaymış gibi görünmesi, sıfır/hatalı sepet kampanyası eşleşmeleri, geçici bağlantı sızıntıları ve çift trafik sayımı giderildi; Zara'da boş/eksik sayfanın "stokta yok" sanılması önlendi ve yabancı para birimleri engellendi; MediaMarkt'ta kuruşsuz sepet indirimleri ve liste biçimli teklifler desteklendi; IKEA ve Togg'da alan adı, boş mağaza seçimi, geçersiz fiyat ve eşzamanlı okuma korumaları eklendi; çok kelimeli (`Siyah / Beyaz`) renk filtreleri ve boş hariç tutma/gece modu sınırları düzeltildi.
+
 ## 4.45.5
 
 - Hepsiburada düzeltmeleri: Türkçe `İ` harfi içeren kampanya/sepet metinlerinde fiyatın kesilmesi, noktalı kuruş (`199.90 TL`), kargo eşiği ve kupon tutarlarının ürün fiyatı sanılması düzeltildi; sepet kuponlarında en yüksek indirim ve tarih karşılaştırması sağlamlaştırıldı; yalnızca Hepsiburada satıcısı seçiliyken daha ucuz 3. parti satıcıların resmi satıcıyı gizlemesi ve eski varyant fiyatının yeni sayfa fiyatını ezmesi engellendi; bağlantı sızıntıları kapatıldı.

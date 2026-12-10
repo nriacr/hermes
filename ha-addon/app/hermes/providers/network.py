@@ -5,7 +5,7 @@ from ..constants import SITE_NETWORK
 from ..errors import HermesError, OutOfStockHermesError
 from ..logging_utils import log
 from ..models import OfferResult
-from ..utils import parse_decimal
+from ..utils import normalize_offer_text, parse_decimal
 from .base import (
     Provider,
     extract_jsonld_product,
@@ -14,8 +14,8 @@ from .base import (
     soup_from_html,
 )
 from .http import fetch_with_retries, read_site_html
-from .product_page import product_json, explicit_price, visible_price, scoped_soup
-from .size_availability import requested_size_state, size_matches
+from .product_page import product_json, explicit_price, visible_price, scoped_soup, unavailable
+from .size_availability import clean_size, requested_size_state, size_matches
 
 NETWORK_SELECTORS = [
     ".product-detail__price",
@@ -38,7 +38,7 @@ NETWORK_BASKET_PATTERNS = [
         re.IGNORECASE | re.DOTALL,
     ),
     re.compile(
-        r"\d+\s*ve\s*(?:üzeri|uzeri|ve\s*üzeri|ve\s*uzeri).*?sepette\s*"
+        r"\d+\s*ve\s*(?:üzeri|uzeri|ve\s*üzeri|ve\s*uzeri).{0,120}?sepette\s*"
         rf"(?P<price>{PRICE_PATTERN})\s*tl",
         re.IGNORECASE | re.DOTALL,
     ),
@@ -55,9 +55,11 @@ def _extract_basket_price(soup):
     for pattern in NETWORK_BASKET_PATTERNS:
         for match in pattern.finditer(text):
             try:
-                candidates.append(parse_decimal(match.group("price")))
+                price = parse_decimal(match.group("price"))
             except HermesError:
                 continue
+            if price > 0:
+                candidates.append(price)
     return min(candidates) if candidates else None
 
 
@@ -80,9 +82,14 @@ def _network_requested_size_state(html: str, requested_size: str) -> tuple[bool,
     product = _network_product_payload(html)
     sizes = product.get("Sizes") if isinstance(product, dict) else None
     if isinstance(sizes, list):
+        requested_norm = normalize_offer_text(clean_size(requested_size))
+        exact_sizes = [
+            size for size in sizes
+            if isinstance(size, dict) and normalize_offer_text(clean_size(size.get("ValueText"))) == requested_norm
+        ]
         found = False
         available = False
-        for size in sizes:
+        for size in exact_sizes or sizes:
             if not isinstance(size, dict) or not size_matches(size.get("ValueText"), requested_size):
                 continue
             found = True
@@ -99,16 +106,19 @@ def extract_offer(html: str, source_url: str = "") -> OfferResult:
     soup = scoped_soup(soup_from_html(html))
     title = extract_title(soup) or ""
     product = product_json(soup, title, source_url)
-    jsonld_price = explicit_price(product) if product else None
     title = title or (product or {}).get("name") or "Network urunu"
+    if product and unavailable(product):
+        raise OutOfStockHermesError("Network ürünü stokta yok.", title, source_url)
+    jsonld_price = explicit_price(product) if product else None
+    basket_price = _extract_basket_price(soup)
 
     for price in (
-        _extract_basket_price(soup),
+        basket_price,
         jsonld_price,
         visible_price(soup, NETWORK_SELECTORS + ["head meta[property='product:price:amount']", "head meta[property='og:price:amount']"]),
     ):
         if price is not None:
-            campaign = _extract_basket_price(soup) == price
+            campaign = basket_price == price
             return OfferResult(title=title, price=price, seller=None, url=source_url or None,
                 source="product-campaign" if campaign else "selected-product-price",
                 conditions="Üründe gösterilen sepet/adet kampanyası" if campaign else "")
@@ -122,13 +132,13 @@ def extract_offers(html: str, source_url: str = "", size: str = "") -> list[Offe
     if not requested_size:
         return [extract_offer(html, source_url=source_url)]
     found, available = _network_requested_size_state(html, requested_size)
-    soup = soup_from_html(html)
-    title = extract_jsonld_product(soup)[0] or extract_title(soup) or "Network urunu"
-    if not found:
-        raise OutOfStockHermesError(
-            f"Network beden bulunamadı: {requested_size}", title, source_url
-        )
-    if not available:
+    if not found or not available:
+        soup = soup_from_html(html)
+        title = extract_jsonld_product(soup)[0] or extract_title(soup) or "Network urunu"
+        if not found:
+            raise OutOfStockHermesError(
+                f"Network beden bulunamadı: {requested_size}", title, source_url
+            )
         raise OutOfStockHermesError(
             f"Network beden stokta değil: {requested_size}", title, source_url
         )

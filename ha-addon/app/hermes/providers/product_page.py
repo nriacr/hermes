@@ -39,13 +39,14 @@ def explicit_price(product):
     offers = product.get("offers")
     if isinstance(offers, list):
         offers = offers[0] if len(offers) == 1 else None
-    if not isinstance(offers, dict) or offers.get("priceCurrency", "TRY") != "TRY":
+    if not isinstance(offers, dict) or str(offers.get("priceCurrency") or "TRY").strip().upper() != "TRY":
         return None
     raw = offers.get("price")
     try:
-        return parse_decimal(str(raw)) if raw is not None else None
+        price = parse_decimal(str(raw)) if raw is not None else None
     except HermesError:
         return None
+    return price if price is not None and price.is_finite() and price > 0 else None
 
 def visible_price(soup, selectors):
     for selector in selectors:
@@ -55,9 +56,11 @@ def visible_price(soup, selectors):
             raw = element.get("content") or element.get("value") or element.get_text(" ", strip=True)
             if raw and not re.search(r"USD|EUR|GBP|[$€£]", str(raw), re.I):
                 try:
-                    return parse_decimal(str(raw))
+                    price = parse_decimal(str(raw))
                 except HermesError:
                     continue
+                if price.is_finite() and price > 0:
+                    return price
     return None
 
 

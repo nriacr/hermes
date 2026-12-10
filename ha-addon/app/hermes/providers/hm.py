@@ -119,14 +119,16 @@ def _price_from_value(value: Any) -> Decimal | None:
         return None
     if isinstance(value, (int, float, Decimal)):
         try:
-            return parse_decimal(str(value))
+            price = parse_decimal(str(value))
         except HermesError:
             return None
+        return price if price.is_finite() and price > 0 else None
     if isinstance(value, str):
         try:
-            return parse_decimal(value)
+            price = parse_decimal(value)
         except HermesError:
             return None
+        return price if price.is_finite() and price > 0 else None
     if isinstance(value, list):
         candidates = [_price_from_value(item) for item in value]
         candidates = [item for item in candidates if item is not None]
@@ -252,9 +254,16 @@ def _offers_from_data(data: dict, source_url: str, requested_size: str = "") -> 
         if price is None:
             continue
         if not sizes and not requested_size:
+            if not _is_available(product):
+                continue
             offers.append(OfferResult(title=_display_title(name, color, ""), price=price, seller="H&M", url=url))
             continue
-        for size_name, available in sizes:
+        exact_sizes = [
+            (size_name, available) for size_name, available in sizes
+            if requested_size and normalize_offer_text(_strip_parenthetical(size_name)) == normalize_offer_text(_strip_parenthetical(requested_size))
+        ]
+        candidate_sizes = exact_sizes or sizes
+        for size_name, available in candidate_sizes:
             if requested_size and not _size_matches(size_name, requested_size):
                 continue
             if not available:
@@ -291,9 +300,11 @@ def _fallback_text_price(html: str) -> Decimal | None:
     candidates: list[Decimal] = []
     for match in re.finditer(r"(\d{1,3}(?:\.\d{3})*(?:,\d{2})?)\s*(?:TL|₺)", text, flags=re.I):
         try:
-            candidates.append(parse_decimal(match.group(1)))
+            parsed = parse_decimal(match.group(1))
         except HermesError:
             continue
+        if parsed > 0:
+            candidates.append(parsed)
     return candidates[0] if len(set(candidates)) == 1 else None
 
 
@@ -316,8 +327,13 @@ def extract_offers(html: str, source_url: str = "", size: str = "") -> List[Offe
             fallback_title = _display_title(base_name, base_color, requested_size)
             fallback_url = base_url
         product_offers = _offers_from_data(product, source_url, requested_size)
-        if requested_size and _sizes_from_product(product):
-            for size_name, available in _sizes_from_product(product):
+        sizes = _sizes_from_product(product)
+        if requested_size and sizes:
+            exact = [
+                (size_name, available) for size_name, available in sizes
+                if normalize_offer_text(_strip_parenthetical(size_name)) == normalize_offer_text(_strip_parenthetical(requested_size))
+            ]
+            for size_name, available in exact or sizes:
                 if _size_matches(size_name, requested_size):
                     matched_size = True
                     matched_available = matched_available or available

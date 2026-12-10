@@ -149,12 +149,16 @@ def extract_jsonld_product(soup: BeautifulSoup):
 def excluded_term_in_title(watch, title: str) -> str:
     """The first configured exclusion found in a title (comma-separated OR filter)."""
     normalized_title = normalize_offer_text(title)
-    return next((term for term in watch.excluded_terms if normalize_offer_text(term) in normalized_title), "")
+    for term in watch.excluded_terms:
+        normalized_term = normalize_offer_text(term)
+        if normalized_term and normalized_term in normalized_title:
+            return term
+    return ""
 
 
 def in_night_window(watch, now=None) -> bool:
     """True while the card's night mode (local time, may cross midnight) pauses its reads."""
-    if not watch.night_start or not watch.night_end:
+    if not watch.night_start or not watch.night_end or watch.night_start == watch.night_end:
         return False
     now = now or local_now()
     clock = f"{now.hour:02d}:{now.minute:02d}"
@@ -166,11 +170,18 @@ def in_night_window(watch, now=None) -> bool:
 def outside_variant_filter(watch, title: str, whole_parts: bool = False) -> str:
     """The first chosen dimension the title has none of the values of ("" when it matches every choice).
 
-    With `whole_parts` a value must be one " / " part of the title, so "Mavi" does not match "Açık mavi".
+    With `whole_parts` a value must be one " / " part (or contiguous " / " sequence) of the title,
+    so "Mavi" does not match "Açık mavi" while multi-tone "Siyah / Beyaz" matches "Ürün / Siyah / Beyaz / M".
     """
     if whole_parts:
-        parts = {normalize_offer_text(part) for part in str(title or "").split(" / ")}
-        found = lambda value: normalize_offer_text(value) in parts  # noqa: E731
+        title_parts = [normalize_offer_text(part) for part in str(title or "").split(" / ")]
+
+        def found(value: str) -> bool:
+            value_parts = [normalize_offer_text(part) for part in str(value or "").split(" / ")]
+            if not value_parts or len(value_parts) > len(title_parts):
+                return False
+            span = len(value_parts)
+            return any(title_parts[i : i + span] == value_parts for i in range(len(title_parts) - span + 1))
     else:
         normalized = normalize_offer_text(title)
         found = lambda value: normalize_offer_text(value) in normalized  # noqa: E731

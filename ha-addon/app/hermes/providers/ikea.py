@@ -33,8 +33,10 @@ def is_challenge(html: str) -> bool:
 
 
 def product_code(url: str) -> str:
-    match = PRODUCT_CODE.search(urlparse(url).path)
-    if not match:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").casefold()
+    match = PRODUCT_CODE.search(parsed.path)
+    if parsed.scheme not in {"http", "https"} or host not in {"www.ikea.com.tr", "ikea.com.tr"} or not match:
         raise HermesError("IKEA ürün kodu linkten okunamadı; ürün sayfası linki (/urun/...) gerekli.")
     return match.group(1)
 
@@ -58,7 +60,8 @@ def all_stores(payload: str) -> List[Dict[str, str]]:
 def store_statuses(payload: str, chosen: Optional[List[str]] = None) -> List[Dict[str, str]]:
     """The watched stores; each must be present. Chosen store titles replace the defaults."""
     stores = all_stores(payload)
-    wanted = [(normalize_offer_text(name), name) for name in chosen] if chosen else WATCHED_STORES
+    chosen_clean = [(normalize_offer_text(name), name.strip()) for name in (chosen or []) if normalize_offer_text(name)]
+    wanted = chosen_clean or WATCHED_STORES
     found = []
     for fragment, label in wanted:
         store = next((item for item in stores if fragment in normalize_offer_text(item["label"])), None)
@@ -72,7 +75,7 @@ def extract_offer(html: str, stock_payload: str, url: str = "", chosen: Optional
     product = product_json(soup_from_html(html), "", url)
     title = str((product or {}).get("name") or "").strip()
     price = explicit_price(product) if product else None
-    if price is None or not title:
+    if price is None or price <= 0 or not title:
         raise PriceUnavailableHermesError("IKEA ürününe ait fiyat doğrulanamadı.")
     stores = store_statuses(stock_payload, chosen)
     available = [store for store in stores if store["class"] in IN_STOCK_CLASSES]
@@ -106,6 +109,7 @@ class IkeaProvider(Provider):
         product = product_json(soup_from_html(html), "", url) or {}
         title = str(product.get("name") or "").strip()
         price = explicit_price(product) if product else None
+        price = price if price is not None and price > 0 else None
         # Only the offered stores, the online store first.
         stores = sorted((store for store in all_stores(stocks)
                          if any(fragment in normalize_offer_text(store["label"]) for fragment in OFFERED_STORES)),

@@ -191,6 +191,17 @@ class ToggCycleTests(CycleTestCase):
         self.assertTrue(settings.build_watches(form)[0]["test_mode"])
         self.assertNotIn("test_mode", settings.build_watches({k: v for k, v in form.items() if k != "watches_0_test_mode"})[0])
 
+    def test_togg_paket4_float_sct_rate_and_invalid_price_guards(self):
+        from hermes.providers.togg import product_price
+
+        item = {
+            "name": V2,
+            "variants": [{"sct_rate": 25.0}],
+            "price": {"sct_25": {"with_all_taxes": "2193999.99"}, "sct_65": {"with_all_taxes": "NaN"}},
+        }
+        self.assertEqual(product_price(item), Decimal("2193999.99"))
+        self.assertEqual(product_price({"name": V2, "price": {"sct_25": {"with_all_taxes": "-5"}}}), Decimal(0))
+
 
 if __name__ == "__main__":
     unittest.main()

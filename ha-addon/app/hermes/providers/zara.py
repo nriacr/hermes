@@ -10,6 +10,7 @@ from ..constants import SITE_ZARA
 from ..errors import HermesError, OutOfStockHermesError
 from ..logging_utils import log
 from ..models import OfferResult
+from ..traffic import CountedSession
 from ..utils import normalize_offer_text, parse_decimal, referer_for_url, repair_mojibake
 from .base import Provider, iter_json_objects, size_preview, soup_from_html
 from .http import decode_response_text, read_site_html
@@ -50,6 +51,9 @@ def _offer_price(value: Any) -> Decimal | None:
         return min(prices) if prices else None
     if not isinstance(value, dict):
         return None
+    currency = value.get("priceCurrency")
+    if currency is not None and str(currency).strip().upper() != "TRY":
+        return None
     for key in ("price", "lowPrice", "highPrice", "priceSpecification"):
         raw_value = value.get(key)
         if isinstance(raw_value, dict):
@@ -58,9 +62,11 @@ def _offer_price(value: Any) -> Decimal | None:
                 return price
         elif raw_value not in (None, ""):
             try:
-                return parse_decimal(str(raw_value))
+                price = parse_decimal(str(raw_value))
             except HermesError:
                 continue
+            if price.is_finite() and price > 0:
+                return price
     return None
 
 
@@ -181,6 +187,9 @@ def _stock_identity_from_variant(product: dict, variant: dict, source_url: str) 
 
 def extract_offers(html: str, source_url: str = "", size: str = "") -> List[OfferResult]:
     requested_size = _clean_part(size)
+    candidates = _candidate_variants(html)
+    if not candidates:
+        raise HermesError("Zara sayfasından ürün verisi okunamadı.")
     offers: List[OfferResult] = []
     seen_offer_keys: set[tuple[str, str, str]] = set()
     matched_size = False
@@ -190,7 +199,17 @@ def extract_offers(html: str, source_url: str = "", size: str = "") -> List[Offe
     fallback_title = ""
     fallback_url = ""
 
-    for product, variant in _candidate_variants(html):
+    if requested_size:
+        requested_norm = normalize_offer_text(_strip_parenthetical(requested_size))
+        exact_candidates = [
+            (product, variant) for product, variant in candidates
+            if normalize_offer_text(_strip_parenthetical(_variant_size(variant))) == requested_norm
+        ]
+        active_candidates = exact_candidates or candidates
+    else:
+        active_candidates = candidates
+
+    for product, variant in active_candidates:
         variant_size = _variant_size(variant)
         if requested_size and not fallback_title:
             color = _clean_part(variant.get("color") or product.get("color"))
@@ -252,7 +271,10 @@ def is_interstitial(html: str) -> bool:
 
 def _origin(url: str) -> str:
     parsed = urlsplit(url)
-    return f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else "https://www.zara.com"
+    host = (parsed.hostname or "").casefold()
+    if parsed.scheme == "https" and (host == "zara.com" or host.endswith(".zara.com")):
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return "https://www.zara.com"
 
 
 def zara_headers(url: str) -> Dict[str, str]:
@@ -301,36 +323,41 @@ def _get(session: requests.Session, url: str, timeout: int) -> requests.Response
 def fetch_zara_page(session: requests.Session, url: str, timeout: int) -> requests.Response:
     response = _get(session, url, timeout)
     html = decode_response_text(response)
-    if not is_interstitial(html):
-        if _is_usable_page(html):
-            return response
-        fresh_session = requests.Session()
-        fresh_response = _get(fresh_session, url, timeout)
-        fresh_html = decode_response_text(fresh_response)
-        if is_interstitial(fresh_html):
-            session, response, html = fresh_session, fresh_response, fresh_html
-        elif _is_usable_page(fresh_html):
-            return fresh_response
-        else:
-            raise HermesError("Zara ürün verisi eksik döndü; sayfa fiyat/beden bilgisi içermiyor.")
+    fresh_session = None
+    try:
+        if not is_interstitial(html):
+            if _is_usable_page(html):
+                return response
+            fresh_session = CountedSession()
+            fresh_response = _get(fresh_session, url, timeout)
+            fresh_html = decode_response_text(fresh_response)
+            if is_interstitial(fresh_html):
+                session, response, html = fresh_session, fresh_response, fresh_html
+            elif _is_usable_page(fresh_html):
+                return fresh_response
+            else:
+                raise HermesError("Zara ürün verisi eksik döndü; sayfa fiyat/beden bilgisi içermiyor.")
 
-    headers = zara_headers(url)
-    headers.update({"Content-Type": "application/json", "Origin": _origin(url), "Referer": url})
-    verify_response = session.post(
-        f"{_origin(url)}/_sec/verify?provider=interstitial",
-        data=json.dumps(_verification_payload(html)),
-        headers=headers,
-        timeout=timeout,
-        allow_redirects=True,
-    )
-    verify_response.raise_for_status()
-    response = _get(session, url, timeout)
-    verified_html = decode_response_text(response)
-    if is_interstitial(verified_html):
-        raise HermesError("Zara bot koruması nedeniyle doğrulama sayfası döndü.")
-    if not _is_usable_page(verified_html):
-        raise HermesError("Zara doğrulama sonrası ürün verisi eksik döndü.")
-    return response
+        headers = zara_headers(url)
+        headers.update({"Content-Type": "application/json", "Origin": _origin(url), "Referer": url})
+        verify_response = session.post(
+            f"{_origin(url)}/_sec/verify?provider=interstitial",
+            data=json.dumps(_verification_payload(html)),
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=True,
+        )
+        verify_response.raise_for_status()
+        response = _get(session, url, timeout)
+        verified_html = decode_response_text(response)
+        if is_interstitial(verified_html):
+            raise HermesError("Zara bot koruması nedeniyle doğrulama sayfası döndü.")
+        if not _is_usable_page(verified_html):
+            raise HermesError("Zara doğrulama sonrası ürün verisi eksik döndü.")
+        return response
+    finally:
+        if fresh_session is not None:
+            fresh_session.close()
 
 
 class ZaraProvider(Provider):

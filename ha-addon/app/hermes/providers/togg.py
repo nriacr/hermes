@@ -1,4 +1,5 @@
 import json
+import threading
 from decimal import Decimal
 from typing import Any, Dict, List
 
@@ -41,9 +42,22 @@ def parse_products(payload: str) -> List[dict]:
 def _decimal(raw: Any) -> Decimal | None:
     """The list carries plain JSON numbers (dot decimals), unlike the Turkish prices of a page."""
     try:
-        return Decimal(str(raw))
+        value = Decimal(str(raw))
     except (ArithmeticError, ValueError):
         return None
+    return value if value.is_finite() and value > 0 else None
+
+
+def _sct_bracket_key(raw_rate: Any) -> str:
+    if raw_rate in (None, ""):
+        return ""
+    try:
+        rate = Decimal(str(raw_rate))
+    except (ArithmeticError, ValueError):
+        return f"sct_{raw_rate}"
+    if rate.is_finite() and rate == rate.to_integral_value():
+        return f"sct_{int(rate)}"
+    return f"sct_{raw_rate}"
 
 
 def product_price(product: dict) -> Decimal:
@@ -54,7 +68,7 @@ def product_price(product: dict) -> Decimal:
     first = variants[0] if isinstance(variants, list) and variants and isinstance(variants[0], dict) else {}
     brackets = {key: value.get("with_all_taxes") for key, value in price.items()
                 if key.startswith("sct_") and isinstance(value, dict)}
-    own = brackets.get(f"sct_{first.get('sct_rate')}")
+    own = brackets.get(_sct_bracket_key(first.get("sct_rate")))
     candidates = [own] if own not in (None, "") else list(brackets.values())
     prices = [value for value in map(_decimal, candidates) if value is not None]
     return min(prices) if prices else Decimal(0)
@@ -96,15 +110,18 @@ class ToggProvider(Provider):
 
     def __init__(self) -> None:
         self.payload: str | None = None
+        self._payload_lock = threading.Lock()
 
     def begin_cycle(self) -> None:
-        self.payload = None
+        with self._payload_lock:
+            self.payload = None
 
     def _products_payload(self, ctx: Any) -> str:
         """One request per cycle serves every Togg card."""
-        if self.payload is None:
-            self.payload = fetch_products(ctx.session, ctx.timeout)
-        return self.payload
+        with self._payload_lock:
+            if self.payload is None:
+                self.payload = fetch_products(ctx.session, ctx.timeout)
+            return self.payload
 
     def inspect(self, url, ctx):
         products = parse_products(fetch_products(ctx.session, ctx.timeout))

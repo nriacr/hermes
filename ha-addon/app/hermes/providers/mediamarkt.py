@@ -15,7 +15,7 @@ from .product_page import explicit_price, is_product_scope, product_json, unavai
 PRODUCT_PATH = re.compile(r"/tr/product/[^/]+-(\d+)\.html")
 
 
-DISCOUNT_TEXT = re.compile(r"[-−]\s*(\d{1,3}(?:\.\d{3})+|\d+),\s*(\d{2})\s*₺\s*sepette indirim", re.I)
+DISCOUNT_TEXT = re.compile(r"[-−]\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,\s*(\d{2}))?\s*(?:₺|TL)\s*sepette indirim", re.I)
 BADGE = '[data-test="cofr-pdp-badges"]'
 PROMO_TEST = "mms-promoflag"
 BASKET_BUTTON_TEST = "cofr-add-to-basket-button"
@@ -37,7 +37,8 @@ def basket_discount(soup) -> Decimal:
             continue
         match = DISCOUNT_TEXT.fullmatch(node.get_text(" ", strip=True))
         if match:
-            discounts.add(parse_decimal(f"{match[1]},{match[2]}"))
+            raw_discount = f"{match[1]},{match[2]}" if match[2] else match[1]
+            discounts.add(parse_decimal(raw_discount))
     if len(discounts) != 1 or min(discounts) <= 0:
         raise PriceUnavailableHermesError("MediaMarkt sepette indirim tutarı doğrulanamadı.")
     return discounts.pop()
@@ -67,6 +68,8 @@ def read_offer(html, url):
     if unavailable(product):
         raise OutOfStockHermesError("MediaMarkt ürünü stokta yok.", title, url)
     offer = product.get("offers")
+    if isinstance(offer, list):
+        offer = offer[0] if len(offer) == 1 else None
     if not isinstance(offer, dict) or str(offer.get("availability", "")).rsplit("/", 1)[-1].casefold() != "instock":
         raise HermesError("MediaMarkt stok durumu doğrulanamadı.")
     price = explicit_price(product)

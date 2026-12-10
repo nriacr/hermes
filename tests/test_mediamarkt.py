@@ -78,3 +78,15 @@ class MediaMarktTests(unittest.TestCase):
             MediaMarktProvider().read(watch(site="mediamarkt", url="https://www.mediamarkt.com.tr/tr/search.html"),
                                       ReadContext(10, session), WatchRead())
         session.get.assert_not_called()
+
+    def test_mediamarkt_paket4_whole_tl_discount_and_single_item_offer_list(self):
+        whole_promo = '<div data-test="mms-promoflag"><span>-2.000</span> ₺ <p>Sepette indirim</p></div>'
+        product_list = {
+            "@type": "Product",
+            "sku": "1256199",
+            "name": "Robot süpürge",
+            "offers": [{"@type": "Offer", "price": "69999", "priceCurrency": "TRY", "availability": "https://schema.org/InStock"}],
+        }
+        html = f'<script type="application/ld+json">{json.dumps(product_list)}</script><main>{BADGE}{whole_promo}{BUTTON}</main>'
+        offer = read_offer(html, MOVA)
+        self.assertEqual(offer.price, Decimal("67999"))
