@@ -587,3 +587,28 @@ class PackedReadTests(unittest.TestCase):
             self.assertEqual(found["x"], [])
             targets = history_module.read_targets_by_card(path, ["c"])
             self.assertEqual([value for _at, value in targets["c"]], [Decimal("90"), Decimal("100")])
+
+    def test_paket5_read_last_cycle_and_packed_read_reads(self):
+        import tempfile
+        from pathlib import Path
+        from hermes import history as history_module
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "hermes.db"
+            self.assertIsNone(history_module.read_last_cycle(path))
+            history = history_module.History.at(path)
+            try:
+                now = datetime(2026, 10, 1, 10, 0, tzinfo=timezone.utc)
+                history.record_cycle(12.5, now)
+                history.record_cycle(18.0, now + timedelta(minutes=2))
+                last = history_module.read_last_cycle(path)
+                self.assertIsNotNone(last)
+                self.assertEqual(last[1], 18.0)
+
+                history.record_read("amazon", "ok", 250, "k1", "1m", "ok")
+                history.record_read("trendyol", "stock", 120, "k2", "5m", "yok")
+                reads = history_module.read_reads(path, now - timedelta(hours=1))
+                self.assertEqual([(r.site, r.outcome, r.duration_ms) for r in reads],
+                                 [("amazon", "ok", 250), ("trendyol", "stock", 120)])
+            finally:
+                history.close()

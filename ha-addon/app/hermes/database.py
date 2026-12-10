@@ -58,11 +58,15 @@ CREATE TABLE IF NOT EXISTS incidents(
  id TEXT PRIMARY KEY, component TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL,
  opened REAL NOT NULL, updated REAL NOT NULL, count INTEGER NOT NULL DEFAULT 1,
  resolved REAL, recovery TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS incidents_resolved ON incidents(resolved);
+CREATE INDEX IF NOT EXISTS incidents_updated ON incidents(updated);
 CREATE TABLE IF NOT EXISTS jobs(
  id TEXT PRIMARY KEY, site TEXT NOT NULL, watch_key TEXT NOT NULL, version TEXT NOT NULL,
  started REAL NOT NULL, planned REAL, delay_ms INTEGER NOT NULL DEFAULT 0, finished REAL, outcome TEXT, duration_ms INTEGER,
  detail TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS jobs_started ON jobs(started);
+CREATE INDEX IF NOT EXISTS jobs_finished ON jobs(finished);
+CREATE INDEX IF NOT EXISTS jobs_site_finished ON jobs(site, finished);
 """
 
 
@@ -98,15 +102,19 @@ class Database:
                 try:
                     db.execute("PRAGMA journal_mode=WAL")
                     db.execute("PRAGMA synchronous=FULL")
+                    db.execute("PRAGMA temp_store=MEMORY")
+                    db.execute("PRAGMA cache_size=-8000")
+                    db.execute("PRAGMA journal_size_limit=67108864")
                     self._check_integrity(db)
-                    db.executescript(SCHEMA)
-                    incident_columns = {row[1] for row in db.execute("PRAGMA table_info(incidents)")}
-                    if "context" not in incident_columns:
-                        db.execute("ALTER TABLE incidents ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
-                    columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
-                    for name, definition in (("planned", "REAL"), ("delay_ms", "INTEGER NOT NULL DEFAULT 0")):
-                        if name not in columns:
-                            db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+                    if not self.integrity_error:
+                        db.executescript(SCHEMA)
+                        incident_columns = {row[1] for row in db.execute("PRAGMA table_info(incidents)")}
+                        if "context" not in incident_columns:
+                            db.execute("ALTER TABLE incidents ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
+                        columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+                        for name, definition in (("planned", "REAL"), ("delay_ms", "INTEGER NOT NULL DEFAULT 0")):
+                            if name not in columns:
+                                db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
                 except BaseException:
                     db.close()
                     raise
@@ -150,26 +158,29 @@ class Database:
 
     def transaction(self, statements):
         statements = list(statements)
-        prepared = []
-        committed_texts = {}
-        for sql, params in statements:
-            if sql.startswith("INSERT OR REPLACE INTO snapshots"):
-                name, text = params[0], params[1]
-                if name == "state.json":
-                    self._state_written = time.monotonic()
-                if isinstance(text, str) and self._written_snapshots.get(name) == text:
-                    continue  # nothing changed since the last commit of this snapshot
-                payload = encode_payload(text) if isinstance(text, str) else text
-                writestats.record(f"{name} SQL", len(payload))
-                if isinstance(text, str):
-                    committed_texts[name] = text
-                params = (name, payload)
-            prepared.append((sql, params))
-        writestats.record("diğer SQL", writestats.statement_bytes(
-            item for item in prepared if not item[0].startswith("INSERT OR REPLACE INTO snapshots")))
-        if not prepared:
-            return
         with self.lock:
+            prepared = []
+            committed_texts = {}
+            state_written = False
+            for sql, params in statements:
+                if sql.startswith("INSERT OR REPLACE INTO snapshots"):
+                    name, text = params[0], params[1]
+                    if name == "state.json":
+                        state_written = True
+                    if isinstance(text, str) and self._written_snapshots.get(name) == text:
+                        continue  # nothing changed since the last commit of this snapshot
+                    payload = encode_payload(text) if isinstance(text, str) else text
+                    writestats.record(f"{name} SQL", len(payload))
+                    if isinstance(text, str):
+                        committed_texts[name] = text
+                    params = (name, payload)
+                prepared.append((sql, params))
+            writestats.record("diğer SQL", writestats.statement_bytes(
+                item for item in prepared if not item[0].startswith("INSERT OR REPLACE INTO snapshots")))
+            if not prepared:
+                if state_written:
+                    self._state_written = time.monotonic()
+                return
             db = self.connect()
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -179,6 +190,8 @@ class Database:
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
+            if state_written:
+                self._state_written = time.monotonic()
             self._written_snapshots.update(committed_texts)
 
     def snapshot(self, name: str, payload: Any):

@@ -337,8 +337,11 @@ class MonitorService:
                             log(f"Yardımcı kontrol hatası: {type(exc).__name__}: {exc}")
                     diagnostics_at = now + 5
                 if now >= maintenance_at:
-                    self.monitor.diagnostics.prune()
-                    self.monitor.delivery.prune()
+                    try:
+                        self.monitor.diagnostics.prune()
+                        self.monitor.delivery.prune()
+                    except Exception as exc:  # noqa: BLE001 - maintenance error must not stop monitoring
+                        log(f"Günlük veritabanı bakımı tamamlanamadı: {exc}")
                     maintenance_at = now + 86400
                 for site in sites:
                     if access_paused or site in workers or now < next_due[site] or (not self._commands.empty() and workers):

@@ -1,7 +1,8 @@
 """Durable incidents, bounded recovery and resource measurements without secrets."""
 
-import json
 import hashlib
+import json
+import sqlite3
 import time
 import uuid
 from pathlib import Path
@@ -99,11 +100,24 @@ class Diagnostics:
         self.db.transaction([("UPDATE incidents SET resolved=?,recovery=? WHERE id=? AND resolved IS NULL",
                               (time.time(), "Takip kapalı", identity))])
 
-    def _records(self, where, params=()):
+    def _query_readonly(self, sql, params=()):
+        path = self.db.path
+        if path.exists():
+            try:
+                connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+                try:
+                    return connection.execute(sql, params).fetchall()
+                finally:
+                    connection.close()
+            except sqlite3.Error:
+                pass
         with self.db.lock:
-            rows = self.db.connect().execute(
-                "SELECT id,component,kind,detail,opened,updated,count,recovery,context,resolved FROM incidents WHERE "
-                + where + " ORDER BY updated DESC", params).fetchall()
+            return self.db.connect().execute(sql, params).fetchall()
+
+    def _records(self, where, params=()):
+        rows = self._query_readonly(
+            "SELECT id,component,kind,detail,opened,updated,count,recovery,context,resolved FROM incidents WHERE "
+            + where + " ORDER BY updated DESC", params)
         fields = ("id", "component", "kind", "detail", "opened", "updated", "count", "recovery", "context", "resolved")
         items = [dict(zip(fields, row, strict=False)) for row in rows]
         for item in items:
@@ -119,11 +133,11 @@ class Diagnostics:
         return self._records("resolved IS NULL")
 
     def reset_at(self):
-        with self.db.lock:
-            connection = self.db.connect()
-            has_meta = connection.execute("SELECT 1 FROM sqlite_master WHERE name='meta' AND type='table'").fetchone()
-            reset = connection.execute("SELECT value FROM meta WHERE key='statistics_reset'").fetchone() if has_meta else None
-        return json.loads(reset[0])["at"] if reset else 0
+        try:
+            rows = self._query_readonly("SELECT value FROM meta WHERE key='statistics_reset'")
+        except sqlite3.OperationalError:
+            return 0
+        return json.loads(rows[0][0])["at"] if rows else 0
 
     def active_since_reset(self):
         """Open incidents the user has not cleared; a recurrence updates the incident and shows it again."""

@@ -75,3 +75,12 @@ class NetworkOutageTests(unittest.TestCase):
     def test_unreadable_without_network_words_stays(self):
         rows = self.reads([(0, "togg", "unreadable", "fiyat yok"), (1, "amazon", "unreadable", "fiyat yok")])
         self.assertEqual(page.without_network_outages(rows)[1], 0)
+
+    def test_render_tiles_uses_single_last_cycle_query(self):
+        from datetime import datetime, timezone
+
+        last = (datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc), 42.0)
+        with mock.patch.object(page, "read_last_cycle", return_value=last) as read_last:
+            html = page.render_tiles([], [])
+        read_last.assert_called_once()
+        self.assertIn("42 sn", html)

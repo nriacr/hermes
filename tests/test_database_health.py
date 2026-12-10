@@ -56,6 +56,19 @@ class DatabaseHealthTests(unittest.TestCase):
         database.checkpoint()
         self.assertEqual(wal.stat().st_size, size)
 
+    def test_paket5_indexes_created_and_failed_transaction_does_not_advance_state(self):
+        database = Database.at(self.path)
+        conn = database.connect()
+        indexes = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        self.assertTrue({"incidents_resolved", "incidents_updated", "jobs_finished", "jobs_site_finished"} <= indexes)
+        with self.assertRaises(Exception):
+            database.transaction([
+                ("INSERT OR REPLACE INTO snapshots VALUES (?,?)", ("state.json", '{"a": 1}')),
+                ("INSERT INTO nonexistent_table VALUES (?)", (1,)),
+            ])
+        self.assertEqual(database._written_snapshots, {})
+        self.assertEqual(database._state_written, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

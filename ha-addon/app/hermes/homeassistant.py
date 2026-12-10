@@ -74,10 +74,12 @@ class HomeAssistantBridge:
 
     def _set_if_changed(self, entity_id: str, state: Any, attributes: Dict[str, Any]) -> None:
         payload = (state, attributes)
-        if self._published.get(entity_id) == payload:
-            return
+        with self._lock:
+            if self._published.get(entity_id) == payload:
+                return
         if self.set_state(entity_id, state, attributes):
-            self._published[entity_id] = payload
+            with self._lock:
+                self._published[entity_id] = payload
 
     def fire_event(self, event_type: str, data: Dict[str, Any]) -> bool:
         return self._post(f"/events/{event_type}", data)
@@ -98,13 +100,15 @@ class HomeAssistantBridge:
             access = Access.from_modem(modem)
         except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
             error = type(exc).__name__
-            if error != self._modem_error:
-                log(f"Modem durumu alınamadı: {error} | doğrulanmış durum bekleniyor")
-            self._modem_error = error
+            with self._lock:
+                if error != self._modem_error:
+                    log(f"Modem durumu alınamadı: {error} | doğrulanmış durum bekleniyor")
+                self._modem_error = error
             return Access()
-        if self._modem_error:
-            log("Modem durum bilgisi yeniden alınıyor.")
-            self._modem_error = ""
+        with self._lock:
+            if self._modem_error:
+                log("Modem durum bilgisi yeniden alınıyor.")
+                self._modem_error = ""
         return access
 
     def publish_access(self, access: Access) -> None:
@@ -153,7 +157,8 @@ class HomeAssistantBridge:
                 for row in opportunities[:MAX_LISTED_ITEMS]
             ],
         })
-        last_sent = self._last_cycle_sent_at
+        with self._lock:
+            last_sent = self._last_cycle_sent_at
         if last_sent is None or (finished_at - last_sent).total_seconds() >= LAST_CYCLE_MIN_INTERVAL_SECONDS:
             if self.set_state(SENSOR_LAST_CYCLE, finished_at.isoformat(timespec="seconds"), {
                 "friendly_name": "Hermes son tur",
@@ -164,7 +169,8 @@ class HomeAssistantBridge:
                 "urun_sayisi": len(rows),
                 "stokta_olmayan": stock_count,
             }):
-                self._last_cycle_sent_at = finished_at
+                with self._lock:
+                    self._last_cycle_sent_at = finished_at
         errors = recent_errors(state, finished_at)
         self._set_if_changed(SENSOR_ERRORS, len(errors), {
             "friendly_name": "Hermes hata sayısı",

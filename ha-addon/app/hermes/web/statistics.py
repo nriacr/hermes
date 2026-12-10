@@ -11,12 +11,12 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from html import escape
 from typing import Dict, List, Optional, Tuple
 
 from ..constants import DATABASE_PATH, DEFAULT_PRIORITY, STATE_PATH
-from ..history import BLOCKED_OUTCOMES, SUCCESS_OUTCOMES, Read, read_cycles, read_request_counts, read_reads, read_traffic
+from ..history import BLOCKED_OUTCOMES, SUCCESS_OUTCOMES, Read, read_last_cycle, read_request_counts, read_reads, read_traffic
 from ..storage import load_json
 from ..diagnostics import Diagnostics
 from ..logging_utils import log
@@ -237,8 +237,8 @@ def render_period_switch(base: str, period: str) -> str:
 
 
 def render_tiles(reads: List[Read], gaps) -> str:
-    cycles = read_cycles(DATABASE_PATH, datetime.now(timezone.utc)-timedelta(days=90))
-    last_at, last_duration = cycles[-1] if cycles else (None, None)
+    last = read_last_cycle(DATABASE_PATH)
+    last_at, last_duration = last if last else (None, None)
     failures = sum(is_failure(item.outcome) for item in reads)
     blocked = sum(is_blocked(item.outcome) for item in reads)
     partial = sum(item.outcome == "partial" for item in reads)
@@ -450,21 +450,23 @@ CACHE_FRESH_SECONDS = 60.0
 CACHE_RETRY_SECONDS = 10.0
 _cache: Dict[str, Tuple[float, float, str]] = {}  # period -> (prepared at, valid for, html)
 _cache_lock = threading.Lock()
+_prepare_lock = threading.Lock()
 _preparing: set = set()
 _degraded = threading.local()
 
 
 def _prepare(period: str) -> None:
     try:
-        started = time.monotonic()
-        _degraded.value = False
-        html = _statistics_html("", {"p": [period]})
-        seconds = time.monotonic() - started
-        if seconds >= 2 * SLOW_SECTION_SECONDS:
-            log(f"İstatistik sayfası yavaş hazırlandı ({period}): {seconds:.1f} sn")
-        valid = CACHE_RETRY_SECONDS if getattr(_degraded, "value", False) else CACHE_FRESH_SECONDS
-        with _cache_lock:
-            _cache[period] = (time.monotonic(), valid, html)
+        with _prepare_lock:
+            started = time.monotonic()
+            _degraded.value = False
+            html = _statistics_html("", {"p": [period]})
+            seconds = time.monotonic() - started
+            if seconds >= 2 * SLOW_SECTION_SECONDS:
+                log(f"İstatistik sayfası yavaş hazırlandı ({period}): {seconds:.1f} sn")
+            valid = CACHE_RETRY_SECONDS if getattr(_degraded, "value", False) else CACHE_FRESH_SECONDS
+            with _cache_lock:
+                _cache[period] = (time.monotonic(), valid, html)
     finally:
         with _cache_lock:
             _preparing.discard(period)
@@ -484,8 +486,15 @@ def clear_statistics_cache() -> None:
 
 
 def warm_statistics() -> None:
-    for period in PERIODS:
-        _start_prepare(period)
+    def run() -> None:
+        for period in PERIODS:
+            with _cache_lock:
+                if period in _preparing:
+                    continue
+                _preparing.add(period)
+            _prepare(period)
+
+    threading.Thread(target=run, name="statistics-warm", daemon=True).start()
 
 
 def statistics_live_html(base: str, params: Optional[Dict[str, List[str]]] = None) -> str:

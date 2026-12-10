@@ -41,7 +41,11 @@ class Pushover:
                 timeout=self.timeout,
             )
         response.raise_for_status()
-        if response.json().get("status") != 1:
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise requests.HTTPError("Pushover yanıtı okunamadı.", response=response) from exc
+        if not isinstance(data, dict) or data.get("status") != 1:
             raise requests.HTTPError("Pushover bildirimi kabul etmedi.", response=response)
 
     def close(self):

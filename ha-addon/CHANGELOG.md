@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.45.7
+
+- Raspberry Pi 4 / SSD ve İstatistik hızlandırması: İstatistikler sayfasındaki 90 günlük çevrim taraması tek satırlık hızlı okumayla değiştirildi, okuma geçmişi tek seferde toplu okunur hale getirildi, sorun geçmişi okuması yazma kilidini beklemeyecek şekilde ayrıldı ve başlangıçta iki dönem arka arkaya hazırlanarak çakışması önlendi; SQLite için RAM geçici alanı, önbellek/WAL sınırı ve eksik indeksler eklendi; gereksiz SSD silme yazmaları azaltıldı.
+- Bildirim ve izleme dayanıklılığı: Pushover geçici hız sınırı (429) ve zaman aşımı (408) hatalarının kalıcı hata sayılıp düşürülmesi yerine yeniden denenmesi sağlandı; bozuk kuyruk kaydı veya sürüm arası ek alanların bildirim akışını durdurması engellendi; kapanışta bekleyen JSON yedeklerinin diske yazılması ve günlük bakım hatasının izlemeyi durdurmaması sağlandı.
+
 ## 4.45.6
 
 - Trendyol, H&M, Beymen Club, Network, Zara, MediaMarkt, IKEA ve Togg düzeltmeleri: Trendyol'da seçili bedenin kendi fiyatı eksikken ana fiyat/Plus fiyatının korunması, sıfır/yabancı para birimi fiyatların reddedilmesi ve seçilen tüm renkler stokta değilken doğru stok uyarısı verilmesi sağlandı; H&M, Beymen Club ve Network'te stoksuz ürünlerin stoktaymış gibi görünmesi, sıfır/hatalı sepet kampanyası eşleşmeleri, geçici bağlantı sızıntıları ve çift trafik sayımı giderildi; Zara'da boş/eksik sayfanın "stokta yok" sanılması önlendi ve yabancı para birimleri engellendi; MediaMarkt'ta kuruşsuz sepet indirimleri ve liste biçimli teklifler desteklendi; IKEA ve Togg'da alan adı, boş mağaza seçimi, geçersiz fiyat ve eşzamanlı okuma korumaları eklendi; çok kelimeli (`Siyah / Beyaz`) renk filtreleri ve boş hariç tutma/gece modu sınırları düzeltildi.

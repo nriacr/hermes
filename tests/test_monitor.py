@@ -1360,6 +1360,50 @@ class PanelCommandTests(CycleTestCase):
             service.run()
         self.assertEqual(len(runs), 2)
 
+    def test_paket5_delivery_retries_429_408_skips_corrupt_json_and_filters_opportunity_fields(self):
+        from hermes.delivery import DeliveryQueue
+        from hermes.notifier import Pushover
+
+        for status, expected_state in ((429, "pending"), (408, "pending"), (400, "failed")):
+            transport = Mock(configured=True)
+            err = requests.HTTPError(f"HTTP {status}", response=SimpleNamespace(status_code=status))
+            transport.send.side_effect = err
+            q = DeliveryQueue(self.data.files.database, transport)
+            q.send("T", "M", event_id=f"ev-{status}")
+            q.deliver_one()
+            with q.db.lock:
+                state = q.db.connect().execute("SELECT state FROM outbox WHERE id=?", (f"ev-{status}",)).fetchone()[0]
+            self.assertEqual(state, expected_state)
+            q.db.transaction([("DELETE FROM outbox", ())])
+
+        q = DeliveryQueue(self.data.files.database, Mock(configured=True))
+        q.db.transaction([("INSERT INTO outbox(id,payload,due,created) VALUES (?,?,?,?)", ("bad-json", "{broken", 0.0, 0.0))])
+        self.assertTrue(q.deliver_one())
+        with q.db.lock:
+            self.assertEqual(q.db.connect().execute("SELECT state FROM outbox WHERE id='bad-json'").fetchone()[0], "failed")
+
+        bad_resp = SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: ["not-dict"])
+        session = Mock()
+        session.post.return_value = bad_resp
+        with self.assertRaises(requests.HTTPError):
+            Pushover("u", "t", session=session).send("T", "M")
+
+        hermes_monitor = monitor(config([watch("iPhone", AMAZON, target="1000")]), self.data, self.notify)
+        hermes_monitor.home_assistant = Mock(enabled=True)
+        try:
+            payload = {
+                "title": "Fırsat", "message": "Ucuz", "price": "900", "target": "1000", "generation": 0,
+                "opportunity": [
+                    {"name": "iPhone", "site": "amazon", "url": AMAZON, "target_price": "1000", "legacy_extra": 123},
+                    {"title": "iPhone", "price": "900", "legacy_offer_extra": True},
+                    "iPhone", AMAZON,
+                ],
+            }
+            hermes_monitor._delivery_finished(payload, True, "id-1", "sent", 1.0)
+            hermes_monitor.home_assistant.publish_opportunity.assert_called_once()
+        finally:
+            hermes_monitor.close()
+
 
 if __name__ == "__main__":
     unittest.main()

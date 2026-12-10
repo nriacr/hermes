@@ -4,7 +4,7 @@ import hashlib
 import json
 import threading
 import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from .database import Database, decode_payload
 from .diagnostics import Diagnostics
@@ -51,9 +51,10 @@ class DeliveryQueue:
                       **(metadata or {}), **({"quiet": True} if quiet else {})}, event_id)
 
     def start(self):
-        if self.thread is None:
-            self.thread = threading.Thread(target=self._run, name="hermes-delivery", daemon=True)
-            self.thread.start()
+        with self._send_lock:
+            if not self._stop.is_set() and (self.thread is None or not self.thread.is_alive()):
+                self.thread = threading.Thread(target=self._run, name="hermes-delivery", daemon=True)
+                self.thread.start()
 
     def _run(self):
         while not self._stop.is_set():
@@ -76,6 +77,8 @@ class DeliveryQueue:
             row = self.db.connect().execute("SELECT payload FROM snapshots WHERE name='state.json'").fetchone()
         state = json.loads(decode_payload(row[0])) if row else {}
         offer = state.get(key, {})
+        if not isinstance(offer, dict):
+            return False
         if state.get("_meta", {}).get("notification_generation") != payload.get("generation"):
             return False
         if offer.get("last_error") or str(offer.get("last_price")) != payload.get("price"):
@@ -83,8 +86,14 @@ class DeliveryQueue:
         checked = offer.get("last_price_checked_at", "")
         from .utils import parse_iso_datetime
         at = parse_iso_datetime(checked)
-        return bool(at and time.time() - at.timestamp() <= MAX_OPPORTUNITY_AGE
-                    and (payload.get("stock_return") or Decimal(payload["price"]) <= Decimal(payload["target"])))
+        if not at or time.time() - at.timestamp() > MAX_OPPORTUNITY_AGE:
+            return False
+        if payload.get("stock_return"):
+            return True
+        try:
+            return Decimal(str(payload["price"])) <= Decimal(str(payload["target"]))
+        except (KeyError, TypeError, ValueError, InvalidOperation):
+            return False
 
     def deliver_one(self):
         with self._send_lock:
@@ -98,7 +107,13 @@ class DeliveryQueue:
                 return False
             identity, raw, attempts, created = row
             picked = time.time()
-            payload = json.loads(raw)
+            try:
+                payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    raise ValueError("Payload is not a JSON object")
+            except (ValueError, TypeError):
+                self.db.transaction([("UPDATE outbox SET state='failed',error='Geçersiz bildirim verisi' WHERE id=?", (identity,))])
+                return True
             if not self._valid(payload, created):
                 self._complete(identity, payload, False, "expired")
                 return True
@@ -109,7 +124,7 @@ class DeliveryQueue:
                                     url_title=payload.get("url_title", "Ürünü aç"), **extra)
             except Exception as exc:  # noqa: BLE001 - persist attempts, classify permanent errors
                 status = getattr(getattr(exc, "response", None), "status_code", None)
-                permanent = isinstance(status, int) and (status == 200 or 400 <= status < 500)
+                permanent = isinstance(status, int) and (status == 200 or (400 <= status < 500 and status not in {408, 429}))
                 attempts += 1
                 stopped = permanent or attempts >= MAX_ATTEMPTS
                 self.db.transaction([("UPDATE outbox SET attempts=?,state=?,due=?,error=? WHERE id=?",
@@ -131,9 +146,12 @@ class DeliveryQueue:
             if not failed:
                 self.diagnostics.recover("delivery", "Pushover bildirimi kabul etti")
             if payload.get("telegram"):
-                from .telegram.listener import _record_recent_notification
-                channel, keyword, url, text = payload["telegram"]
-                _record_recent_notification(channel, keyword, url, text)
+                try:
+                    from .telegram.listener import _record_recent_notification
+                    channel, keyword, url, text = payload["telegram"]
+                    _record_recent_notification(channel, keyword, url, text)
+                except Exception as exc:  # noqa: BLE001
+                    log(f"Telegram bildirim kaydı yazılamadı: {exc}")
             return True
 
     def _complete(self, identity, payload, delivered, status, at=None):

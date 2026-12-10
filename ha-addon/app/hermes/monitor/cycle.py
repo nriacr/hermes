@@ -3,11 +3,10 @@
 import contextlib
 import random
 import hashlib
-from dataclasses import asdict
 import json
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -40,7 +39,7 @@ from ..providers.registry import ProviderSet
 from ..providers.http import MeasuredSession
 from .. import traffic
 from ..traffic import CountedSession
-from ..storage import load_json, save_json, export_json
+from ..storage import load_json, save_json, export_json, flush_exports
 from ..utils import SystemLoad, parse_iso_datetime, site_label, system_load, utc_now
 from . import alerts, scheduling, state as state_ops, summary
 from .state import watch_key as make_watch_key
@@ -181,6 +180,7 @@ class Monitor:
             self.delivery.drain()
         self.providers.close()
         self.notifier.close()
+        flush_exports()
         self.history.close()
 
     # -- helpers ---------------------------------------------------------------
@@ -293,11 +293,12 @@ class Monitor:
             if key:
                 entry = self._state.get(key, {})
                 generation = self._state.get("_meta", {}).get("notification_generation")
-                if delivered and generation == payload.get("generation"):
-                    entry["last_alerted_price"] = payload["price"]
-                    entry["last_alerted_at"] = utc_now()
-                if generation == payload.get("generation") and entry.get("pending_alert_price") == payload.get("price"):
-                    entry.pop("pending_alert_price", None)
+                if isinstance(entry, dict):
+                    if delivered and generation == payload.get("generation"):
+                        entry["last_alerted_price"] = payload["price"]
+                        entry["last_alerted_at"] = utc_now()
+                    if generation == payload.get("generation") and entry.get("pending_alert_price") == payload.get("price"):
+                        entry.pop("pending_alert_price", None)
             # Delivery acknowledgement and suppression are one durable transaction.
             self.delivery.db.transaction([
                 ("INSERT OR REPLACE INTO snapshots VALUES (?,?)", ("state.json", json.dumps(self._state, ensure_ascii=False))),
@@ -307,11 +308,15 @@ class Monitor:
         if delivered and payload.get("opportunity"):
             watch, offer, title, url = payload["opportunity"]
             from decimal import Decimal
-            watch["target_price"] = Decimal(watch["target_price"])
-            if watch.get("minimum_price") is not None:
-                watch["minimum_price"] = Decimal(watch["minimum_price"])
-            offer["price"] = Decimal(offer["price"])
-            self.on_opportunity(WatchRule(**watch), OfferResult(**offer), title, url)
+            watch_fields = {item.name for item in fields(WatchRule)}
+            offer_fields = {item.name for item in fields(OfferResult)}
+            watch_data = {k: v for k, v in watch.items() if k in watch_fields}
+            offer_data = {k: v for k, v in offer.items() if k in offer_fields}
+            watch_data["target_price"] = Decimal(watch_data["target_price"])
+            if watch_data.get("minimum_price") is not None:
+                watch_data["minimum_price"] = Decimal(watch_data["minimum_price"])
+            offer_data["price"] = Decimal(offer_data["price"])
+            self.on_opportunity(WatchRule(**watch_data), OfferResult(**offer_data), title, url)
 
     def on_cycle_published(self, run: "CycleRun", rows: List[PriceSummaryRow], cycle_seconds: float, scan_seconds: float) -> None:
         """Mirror the finished cycle as Home Assistant sensors."""

@@ -109,6 +109,7 @@ class History:
         self._lock = self.database.lock
         self._connection: Optional[sqlite3.Connection] = None
         self._last_prune = 0.0
+        self._last_window_prune = 0.0
         self._failed = False
 
     # -- connection ---------------------------------------------------------------
@@ -152,7 +153,7 @@ class History:
         with self._lock:
             try:
                 db = self._db()
-                db.execute("BEGIN")
+                db.execute("BEGIN IMMEDIATE")
                 try:
                     for sql, params in statements:
                         db.execute(sql, params)
@@ -213,12 +214,16 @@ class History:
         now = datetime.now(timezone.utc)
         at = _at()
         duration = max(0, int(duration_ms))
-        self._write("istek", [
+        statements: List[Tuple[str, tuple]] = [
             ("INSERT INTO requests(at,site,method,kind,outcome,duration_ms,job_id) VALUES (?,?,?,?,?,?,?)",
              (at, site, method, kind, outcome, duration, job_id)),
             ("INSERT INTO request_window VALUES (?,?,?,?)", (at, site, duration, outcome)),
-            ("DELETE FROM request_window WHERE at<?", (_at(now-timedelta(hours=1)),)),
-        ])
+        ]
+        mono = time.monotonic()
+        if mono - self._last_window_prune >= 60:
+            statements.append(("DELETE FROM request_window WHERE at<?", (_at(now - timedelta(hours=1)),)))
+            self._last_window_prune = mono
+        self._write("istek", statements)
 
     def record_traffic(self, day: str, figures: Dict[str, List[int]]) -> bool:
         """Add counted internet traffic ([requests, wire_rx, body_rx, tx] per site) to one day's totals."""
@@ -393,6 +398,15 @@ def read_cycles(path: Path, since: datetime, until: Optional[datetime] = None) -
     return [(parse_iso_datetime(checked_at).astimezone(), float(duration)) for checked_at, duration in rows]
 
 
+def read_last_cycle(path: Path) -> Optional[Tuple[datetime, float]]:
+    rows = _read(path, "SELECT checked_at, duration_seconds FROM cycles ORDER BY checked_at DESC LIMIT 1")
+    if not rows:
+        return None
+    checked_at, duration = rows[0]
+    parsed = parse_iso_datetime(checked_at)
+    return (parsed.astimezone(), float(duration)) if parsed else None
+
+
 def read_prices(path: Path, offer_key: str) -> List[Tuple[datetime, Decimal]]:
     rows = _read(path, "SELECT checked_at, price FROM prices WHERE offer_key = ? ORDER BY checked_at, rowid", (offer_key,))
     return [(parse_iso_datetime(checked_at).astimezone(), Decimal(price)) for checked_at, price in rows]
@@ -445,12 +459,26 @@ class Read:
     load: SystemLoad = SystemLoad()
 
 
+def _fast_local_dt(value: str) -> datetime:
+    try:
+        return datetime.fromisoformat(value).astimezone()
+    except ValueError:
+        return parse_iso_datetime(value).astimezone()
+
+
 def read_reads(path: Path, since: datetime) -> List[Read]:
-    rows = _read(path, "SELECT at, site, outcome, duration_ms, watch_key, priority, detail, cpu_percent, memory_mb FROM reads "
-                       "WHERE at >= ? ORDER BY at, rowid", (_at(since),))
-    return [Read(parse_iso_datetime(at).astimezone(), site, outcome, int(ms), key, priority, detail or "",
-                 SystemLoad(cpu, memory))
-            for at, site, outcome, ms, key, priority, detail, cpu, memory in rows]
+    rows = _read_packed(
+        path,
+        "at, site, outcome, duration_ms, watch_key, priority, detail, cpu_percent, memory_mb, id",
+        "SELECT at, site, outcome, duration_ms, watch_key, priority, detail, cpu_percent, memory_mb, rowid AS id "
+        "FROM reads WHERE at >= ?",
+        (_at(since),),
+    )
+    rows.sort(key=lambda row: (row[0], row[9]))
+    return [
+        Read(_fast_local_dt(at), site, outcome, int(ms), key, priority, detail or "", SystemLoad(cpu, memory))
+        for at, site, outcome, ms, key, priority, detail, cpu, memory, _id in rows
+    ]
 
 
 @dataclass
