@@ -151,3 +151,38 @@ class AmazonTransportTests(unittest.TestCase):
         html = '<html>Amazon<div id="search"><h3>Amazon Depo içinde juo 240w için sonuç bulunamadı</h3></div></html>'
         self.assertIn("sonuç bulunamadı", amazon_client.checked_html(response(200, html), expect_search=True))
 
+    def test_blocked_curl_session_is_retired_immediately_and_not_saved_on_close(self):
+        import tempfile
+        from pathlib import Path
+
+        curl = FakeCurlSession([response(503, "Amazon temporary error")])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cookies_path = Path(tmpdir) / "cookies.json"
+            with patch.object(amazon_client, "curl_requests", curl_module(curl)):
+                client = AmazonClient(cookies_path=cookies_path)
+                with self.assertRaises(requests.HTTPError):
+                    client.fetch(PRODUCT, 10)
+                self.assertTrue(curl.closed)
+                self.assertIsNone(client.curl_session)
+                client.close()
+            self.assertFalse(cookies_path.exists())
+
+    def test_cookies_use_embedded_saved_at_and_remain_compatible_with_list_format(self):
+        import tempfile
+        from pathlib import Path
+        from hermes.storage import save_json
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cookies_path = Path(tmpdir) / "cookies.json"
+            first = requests.Session()
+            first.cookies.set("session-id", "abc-123", domain=".amazon.com.tr", path="/")
+            amazon_client.save_cookies(first, cookies_path)
+
+            payload = amazon_client.load_json(cookies_path, {})
+            self.assertIsInstance(payload, dict)
+            self.assertIn("saved_at", payload)
+            self.assertEqual(amazon_client.load_cookies(requests.Session(), cookies_path), 1)
+
+            save_json(cookies_path, [{"name": "legacy", "value": "1", "domain": ".amazon.com.tr", "path": "/"}])
+            self.assertEqual(amazon_client.load_cookies(requests.Session(), cookies_path), 1)
+

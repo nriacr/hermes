@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.45.5
+
+- Hepsiburada düzeltmeleri: Türkçe `İ` harfi içeren kampanya/sepet metinlerinde fiyatın kesilmesi, noktalı kuruş (`199.90 TL`), kargo eşiği ve kupon tutarlarının ürün fiyatı sanılması düzeltildi; sepet kuponlarında en yüksek indirim ve tarih karşılaştırması sağlamlaştırıldı; yalnızca Hepsiburada satıcısı seçiliyken daha ucuz 3. parti satıcıların resmi satıcıyı gizlemesi ve eski varyant fiyatının yeni sayfa fiyatını ezmesi engellendi; bağlantı sızıntıları kapatıldı.
+- Amazon düzeltmeleri: ikinci el/Depo arama kartlarındaki fiyatın yanlışlıkla sıfır Amazon.com.tr fiyatı gibi yazılması önlendi; Depo aramalarında fiyatı görünmeyen kartların detaydan kontrol edilmesi sağlandı; aynı adresli farklı Amazon kartlarının birbirinin sırasını engellemesi giderildi; taksit/birim fiyatların ve müşteri yorumlarındaki ifadelerin yanlış alarm veya Depo linki tetiklemesi engellendi; engellenen oturumların hemen kapatılıp çerez zaman damgasının korunması ve eşzamanlı okumalar için kilit güvenliği eklendi.
+
 ## 4.45.4
 
 - Güvenlik ve PIN sertleştirmesi: dış erişimde PIN kilitleme ve 1→5→30 dk katlama süresi sağlamlaştırıldı; dışarıdaki yoğunluğun Home Assistant içi oturumu düşürmesi engellendi; link ve gece modu saat alanları sıkılaştırıldı; gizli Telegram bilgileri maskelendi.

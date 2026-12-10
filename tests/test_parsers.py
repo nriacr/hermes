@@ -2403,3 +2403,47 @@ class WarehouseRowTests(unittest.TestCase):
         with patch.object(amazon_parser, "_offer_container_price", side_effect=lambda c: calls.append(c.get("id") or c.get("class")) or original(c)):
             amazon_parser.extract_verified_warehouse_offers_from_listing(page, "https://www.amazon.com.tr/dp/B000000001")
         self.assertEqual(calls, [["aod-offer"]])
+
+    def test_amazon_paket3_parser_and_search_edge_cases(self):
+        from hermes.providers.amazon import parser as amazon_parser
+        from hermes.providers.amazon.search import extract_result_candidates
+
+        twister_html = (
+            '<script>var meta = {"dimensions": ["unrelated"]};</script>'
+            '<script>'
+            '"dimensionValuesDisplayData": {"B0FQFTYPTQ": ["Gümüş", "256 GB"]},'
+            '"dimensions": ["color_name", "size_name"],'
+            '"variationDisplayLabels": {"size_name": "Ölçü", "color_name": "Renk"}'
+            '</script>'
+        )
+        self.assertEqual(
+            amazon_parser.dimension_combinations(twister_html),
+            [("B0FQFTYPTQ", {"Renk": "Gümüş", "Ölçü": "256 GB"})],
+        )
+
+        self.assertEqual(amazon_parser._parse_visible_price("199.90 TL"), Decimal("199.90"))
+        self.assertEqual(amazon_parser._parse_visible_price("15.499 TL"), Decimal("15499"))
+
+        review_html = (
+            '<span id="productTitle">Kulaklık</span>'
+            '<div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">1.500,00 TL</span></span></div>'
+            '<div id="customerReviews"><span data-hook="review-body">Stokta sadece 1 adet kaldı, ikinci el sandım.</span></div>'
+        )
+        self.assertIsNone(amazon_parser.extract_low_stock_quantity(review_html))
+        self.assertEqual(amazon_parser.extract_used_offer_listing_url(review_html, "https://www.amazon.com.tr/dp/B000000001"), "")
+
+        evil_link_html = '<a href="https://evil.example/gp/offer-listing/B000000001?condition=used">Teklifler</a>'
+        self.assertEqual(amazon_parser.extract_used_offer_listing_url(evil_link_html, "https://www.amazon.com.tr/dp/B000000001"), "")
+
+        search_html = (
+            '<div class="s-main-slot">'
+            '<div data-component-type="s-search-result" data-asin="B000000001">'
+            '<h2><a href="/dp/B000000001"><span>Kahve Makinesi</span></a></h2>'
+            '<div>6 x <span class="a-price"><span class="a-offscreen">500,00 TL</span></span></div>'
+            '<div><span class="a-price"><span class="a-offscreen">3.000,00 TL</span></span></div>'
+            '<div data-cy="secondary-offer-recipe">Diğer satın alma seçenekleri 15.499 TL (1 İkinci El ürün)</div>'
+            '</div></div>'
+        )
+        candidates = extract_result_candidates(search_html, 10)
+        self.assertEqual([c.price for c in candidates], [Decimal("3000.00"), Decimal("15499")])
+        self.assertEqual([c.is_warehouse for c in candidates], [False, True])

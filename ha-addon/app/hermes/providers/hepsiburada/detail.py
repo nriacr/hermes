@@ -39,13 +39,25 @@ from .variants import _selected_variant_listing_mappings, _visible_lines_until_d
 
 def _detail_seller(lines: list[str]) -> str:
     joined = "\n".join(lines)
-    match = re.search(r"Satıcı\s*:?\s*([^\n]{2,80})", joined, re.IGNORECASE)
+    match = re.search(r"Satıcı\s*:?[ \t]*\n?[ \t]*([^\n]{2,80})", joined, re.IGNORECASE)
     if match:
         seller = re.split(r"(Takip et|Satıcıya sor|Değerlendirme)", match.group(1), maxsplit=1)[0]
         seller = _clean_text(seller.replace("Resmi Satıcı", ""))
         if seller and normalize_offer_text(seller) not in {"ol", "satici ol", "satici"}:
             return seller
-    return "Hepsiburada"
+    return ""
+
+
+def _select_best_candidate(
+    candidates: list[HepsiburadaCandidate],
+    *,
+    official_seller_only: bool = False,
+) -> HepsiburadaCandidate:
+    if official_seller_only:
+        official = [item for item in candidates if normalize_offer_text(item.seller) == "hepsiburada"]
+        if official:
+            return official[0]
+    return candidates[0]
 
 
 def _embedded_listing_mappings(text: str, selected_product_id: str = "") -> Iterable[dict]:
@@ -151,17 +163,22 @@ def _build_embedded_candidates(soup, source_url: str) -> list[HepsiburadaCandida
     return _dedupe_candidates(candidates)
 
 
-def extract_embedded_variant_offer(html: str, source_url: str) -> Optional[OfferResult]:
+def extract_embedded_variant_offer(
+    html: str,
+    source_url: str,
+    *,
+    official_seller_only: bool = False,
+) -> Optional[OfferResult]:
     soup = product_soup(html)
     candidates = _embedded_detail_candidates(soup, source_url=source_url)
     if not candidates:
         return None
     _log_candidates(candidates)
-    best = candidates[0]
+    best = _select_best_candidate(candidates, official_seller_only=official_seller_only)
     return OfferResult(
         title=repair_mojibake(best.title),
         price=best.price,
-        seller=best.seller,
+        seller=best.seller or None,
         url=source_url,
     )
 
@@ -213,12 +230,21 @@ def _build_product_candidates(soup, source_url: str, selected_product_id: str) -
     candidates = list(_embedded_detail_candidates(soup, source_url=source_url))
     detail = _detail_candidate(soup, warn_missing_premium=not any(item.has_preferred_price for item in candidates))
     if detail and (detail.has_preferred_price or not candidates):
+        if not detail.seller:
+            current = _current_product_listing_mapping(_embedded_text(soup), selected_product_id)
+            if current:
+                detail = replace(detail, seller=_clean_text(current.get("merchantName") or ""))
         detail.identity = f"{selected_product_id}:{normalize_offer_text(detail.seller)}"
         candidates.append(detail)
     return _dedupe_candidates(candidates)
 
 
-def extract_offer(html: str, source_url: str = "") -> OfferResult:
+def extract_offer(
+    html: str,
+    source_url: str = "",
+    *,
+    official_seller_only: bool = False,
+) -> OfferResult:
     soup = product_soup(html)
     selected_product_id = _product_id_from_url(source_url)
     if selected_product_id:
@@ -236,11 +262,11 @@ def extract_offer(html: str, source_url: str = "") -> OfferResult:
         raise HermesError("Hepsiburada sayfasından fiyat bulunamadı.")
 
     _log_candidates(candidates)
-    best = candidates[0]
+    best = _select_best_candidate(candidates, official_seller_only=official_seller_only)
     return OfferResult(
         title=repair_mojibake(best.title),
         price=best.price,
-        seller=best.seller,
+        seller=best.seller or None,
         url=best.url or None,
     )
 
@@ -275,7 +301,14 @@ def live_seller_prices(listings: list[dict]) -> dict[str, Decimal]:
     return prices
 
 
-def extract_verified_offer(html: str, source_url: str, shown: str, live_prices: dict[str, Decimal]) -> OfferResult:
+def extract_verified_offer(
+    html: str,
+    source_url: str,
+    shown: str,
+    live_prices: dict[str, Decimal],
+    *,
+    official_seller_only: bool = False,
+) -> OfferResult:
     """The lowest offer among sellers that can really be bought.
 
     The page's compact seller list can keep sellers that are gone or carry old
@@ -284,20 +317,34 @@ def extract_verified_offer(html: str, source_url: str, shown: str, live_prices: 
     soup = product_soup(html)
     shown_key = normalize_offer_text(shown)
     candidates = []
+    seen_sellers = set()
     for candidate in _product_candidates(soup, source_url, _product_id_from_url(source_url)):
         seller = normalize_offer_text(candidate.seller)
         if seller == shown_key:
             candidates.append(candidate)
+            seen_sellers.add(seller)
         elif seller in live_prices:
             candidates.append(replace(candidate, price=live_prices[seller]))
+            seen_sellers.add(seller)
+    if official_seller_only and "hepsiburada" in live_prices and "hepsiburada" not in seen_sellers:
+        title = extract_title(soup) or "Hepsiburada ürünü"
+        candidates.append(
+            HepsiburadaCandidate(
+                title=title,
+                price=live_prices["hepsiburada"],
+                url=source_url,
+                seller="Hepsiburada",
+                identity=f"{_product_id_from_url(source_url)}:hepsiburada",
+            )
+        )
     if not candidates:
         raise HermesError("Hepsiburada sayfasından satın alınabilir fiyat bulunamadı.")
     candidates = _dedupe_candidates(candidates)
     _log_candidates(candidates)
-    best = candidates[0]
+    best = _select_best_candidate(candidates, official_seller_only=official_seller_only)
     return OfferResult(
         title=repair_mojibake(best.title),
         price=best.price,
-        seller=best.seller,
+        seller=best.seller or None,
         url=source_url,
     )

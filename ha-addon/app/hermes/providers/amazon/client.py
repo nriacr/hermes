@@ -212,17 +212,30 @@ def load_cookies(session, path: Optional[Path], blocked_at: Optional[float] = No
     """
     if path is None:
         return 0
-    try:
-        saved_at = path.stat().st_mtime
-        if time.time() - saved_at > AMAZON_COOKIE_MAX_AGE_SECONDS:
+    stored = load_json(path, None)
+    if isinstance(stored, dict):
+        raw_items = stored.get("cookies")
+        try:
+            saved_at = float(stored["saved_at"])
+        except (KeyError, TypeError, ValueError):
+            try:
+                saved_at = path.stat().st_mtime
+            except OSError:
+                return 0
+    elif isinstance(stored, list):
+        raw_items = stored
+        try:
+            saved_at = path.stat().st_mtime
+        except OSError:
             return 0
-        if blocked_at is not None and saved_at <= blocked_at:
-            return 0
-    except OSError:
+    else:
         return 0
-    stored = load_json(path, [])
+    if time.time() - saved_at > AMAZON_COOKIE_MAX_AGE_SECONDS:
+        return 0
+    if blocked_at is not None and saved_at <= blocked_at:
+        return 0
     restored = 0
-    for item in stored if isinstance(stored, list) else []:
+    for item in raw_items if isinstance(raw_items, list) else []:
         try:
             if not str(item["domain"]).endswith("amazon.com.tr"):
                 continue
@@ -244,8 +257,9 @@ def save_cookies(session, path: Optional[Path]) -> None:
               "expires": cookie.expires}
              for cookie in _cookie_jar(session) if str(cookie.domain).endswith("amazon.com.tr")]
     try:
-        save_json(path, items)
-        os.chmod(path, 0o600)
+        save_json(path, {"saved_at": time.time(), "cookies": items})
+        if path.exists():
+            os.chmod(path, 0o600)
     except OSError as exc:
         log(f"Amazon çerezleri kaydedilemedi: {exc}")
 
@@ -287,6 +301,7 @@ class AmazonClient:
         # Variant pages a watch excludes by title: their neighbours (edges) are kept for a while
         # so the page itself is not requested every sweep. Process-wide, bounded.
         self.excluded_pages: dict = {}
+        self._cache_lock = threading.RLock()
 
     @property
     def lane(self) -> str:
@@ -297,12 +312,16 @@ class AmazonClient:
         self._local.lane = value
 
     def close(self) -> None:
-        try:
-            if self.curl_session is not None:
-                save_cookies(self.curl_session, self.cookies_path)
-                self.curl_session.close()
-        finally:
-            self.requests_session.close()
+        with self._turn_lock:
+            try:
+                if self.curl_session is not None:
+                    blocked_at = self.access.last_block_at
+                    if blocked_at is None or blocked_at < self.identity_started_at:
+                        save_cookies(self.curl_session, self.cookies_path)
+                    self.curl_session.close()
+                    self.curl_session = None
+            finally:
+                self.requests_session.close()
 
     def __enter__(self):
         return self
@@ -393,6 +412,11 @@ class AmazonClient:
         finally:
             self._last_request_end = self.clock()
             self.access.request_finished(blocked, extract_asin_from_url(url) or url, cause)
+            if blocked and self.curl_session is not None:
+                try:
+                    self.curl_session.close()
+                finally:
+                    self.curl_session = None
             if outcome == "ok":
                 self._save_cookies_soon()
             elapsed_ms = round((time.monotonic() - started_at) * 1000)

@@ -22,7 +22,7 @@ from ..base import (
     extract_title,
     soup_from_html,
 )
-from .common import _step
+from .common import _step, visible_text_nodes
 from .fastselect import indexed
 
 AMAZON_PRODUCT_SELECTORS = [
@@ -218,14 +218,32 @@ def _json_value_after(html: str, key: str):
         return None
 
 
+def _twister_slice(html: str, anchor_key: str) -> str:
+    """Return the script block or local window containing the Twister anchor key."""
+    match = re.search(rf'"{re.escape(anchor_key)}"\s*:\s*', html)
+    if not match:
+        return html
+    pos = match.start()
+    script_start = html.rfind("<script", 0, pos)
+    script_end = html.find("</script>", pos)
+    if script_start != -1 and script_end != -1 and html.find("</script>", script_start, pos) == -1:
+        return html[script_start:script_end]
+    return html[max(0, pos - 20000) : pos + 50000]
+
+
 def product_dimensions(html: str) -> dict[str, list[tuple[str, bool]]]:
     """Every Twister dimension with its values in page order and whether a new offer is selectable."""
-    dimensions = _json_value_after(html, "sortedDimValuesForAllDims")
+    scope = _twister_slice(html, "sortedDimValuesForAllDims")
+    dimensions = _json_value_after(scope, "sortedDimValuesForAllDims")
     if not isinstance(dimensions, dict):
         return {}
-    labels = _json_value_after(html, "variationDisplayLabels")
+    labels = _json_value_after(scope, "variationDisplayLabels")
+    if not isinstance(labels, dict):
+        labels = _json_value_after(html, "variationDisplayLabels")
     labels = labels if isinstance(labels, dict) else {}
-    order = _json_value_after(html, "dimensions")
+    order = _json_value_after(scope, "dimensions")
+    if not isinstance(order, list):
+        order = _json_value_after(html, "dimensions")
     keys = [key for key in order if key in dimensions] if isinstance(order, list) else []
     found: dict[str, list[tuple[str, bool]]] = {}
     for key in keys + [key for key in dimensions if key not in keys]:
@@ -240,11 +258,16 @@ def product_dimensions(html: str) -> dict[str, list[tuple[str, bool]]]:
 
 def dimension_combinations(html: str) -> list[tuple[str, dict[str, str]]]:
     """Every concrete variant ASIN with its value in each dimension, e.g. ("B0…", {"Renk": "Abis", "Ölçü": "256 GB"})."""
-    combos = _json_value_after(html, "dimensionValuesDisplayData")
-    order = _json_value_after(html, "dimensions")
+    scope = _twister_slice(html, "dimensionValuesDisplayData")
+    combos = _json_value_after(scope, "dimensionValuesDisplayData")
+    order = _json_value_after(scope, "dimensions")
+    if not isinstance(order, list):
+        order = _json_value_after(html, "dimensions")
     if not isinstance(combos, dict) or not isinstance(order, list):
         return []
-    labels = _json_value_after(html, "variationDisplayLabels")
+    labels = _json_value_after(scope, "variationDisplayLabels")
+    if not isinstance(labels, dict):
+        labels = _json_value_after(html, "variationDisplayLabels")
     labels = labels if isinstance(labels, dict) else {}
     names = [str(labels.get(key) or "").strip() or DIMENSION_LABELS.get(key) or key.removesuffix("_name").replace("_", " ").capitalize()
              for key in order]
@@ -343,8 +366,6 @@ def _parse_visible_price(text: str):
     adjacent_fraction = re.search(r"(?P<whole>\d{1,3}(?:\.\d{3})+)(?P<fraction>\d{2})\s*TL", clean, re.I)
     if adjacent_fraction:
         clean = f"{adjacent_fraction.group('whole')},{adjacent_fraction.group('fraction')} TL"
-    if "TL" in clean and "," not in clean and "." in clean:
-        clean = clean.replace(".", "")
     try:
         return parse_decimal(clean)
     except HermesError:
@@ -441,6 +462,42 @@ def _extract_visible_primary_price(soup):
     return None
 
 
+_EXCLUDED_PRODUCT_AREA_IDS = frozenset(
+    {
+        "customerReviews",
+        "cm-cr-dp-review-list",
+        "reviewsMedley",
+        "recommendations",
+        "similarities_feature_div",
+        "sp_detail",
+        "rhf",
+        "prodDetails",
+        "productDescription",
+        "aplus",
+        "aplus_feature_div",
+    }
+)
+
+
+def _product_area_text(soup) -> str:
+    """Visible text excluding reviews, recommendations, descriptions, and script/style tags."""
+    parts = []
+    for node in visible_text_nodes(soup):
+        if any(
+            getattr(parent, "get", None)
+            and (
+                str(parent.get("id") or "") in _EXCLUDED_PRODUCT_AREA_IDS
+                or str(parent.get("data-hook") or "").startswith("review")
+            )
+            for parent in node.parents
+        ):
+            continue
+        text = str(node).strip()
+        if text:
+            parts.append(text)
+    return " ".join(parts)
+
+
 def extract_low_stock_quantity(html: str = "", soup=None) -> Optional[int]:
     """Return Amazon's explicit low-stock quantity, never a generic stock status."""
     soup = soup or parse_product_page(html)
@@ -452,7 +509,7 @@ def extract_low_stock_quantity(html: str = "", soup=None) -> Optional[int]:
     # Amazon occasionally moves the availability copy outside its usual block.
     # The exact wording remains mandatory, so this fallback cannot turn a plain
     # "Stokta var" message into a numeric stock result.
-    texts.append(soup.get_text(" ", strip=True))
+    texts.append(_product_area_text(soup))
     for text in texts:
         match = AMAZON_LOW_STOCK_PATTERN.search(normalize_offer_text(text))
         if not match:
@@ -477,6 +534,8 @@ def is_warehouse_search_url(source_url: str) -> bool:
 
 def _is_used_offer_url(url: str) -> bool:
     parsed = urlsplit(str(url or ""))
+    if parsed.scheme != "https" or parsed.netloc.casefold() not in {"www.amazon.com.tr", "amazon.com.tr"}:
+        return False
     if "offer-listing" not in parsed.path:
         return False
     query = {key.casefold(): value.casefold() for key, value in parse_qsl(parsed.query, keep_blank_values=True)}
@@ -495,7 +554,7 @@ def extract_used_offer_listing_url(html: str, source_url: str = "", soup=None) -
     # link is hydrated. In that case the ASIN endpoint is still the only
     # acceptable fallback, and it is tried only when the page itself says a
     # second-hand offer exists.
-    page_text = normalize_offer_text(soup.get_text(" ", strip=True))
+    page_text = normalize_offer_text(_product_area_text(soup))
     asin = extract_asin_from_url(source_url)
     if asin and any(marker in page_text for marker in ("ikinci el", "kullanilmis")):
         return f"https://www.amazon.com.tr/gp/offer-listing/{asin}?condition=used"

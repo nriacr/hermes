@@ -66,13 +66,37 @@ def _extract_card_title(card: BeautifulSoup) -> Optional[str]:
     return None
 
 
+def _is_installment_or_unit_price(price_element) -> bool:
+    parent = price_element.parent
+    if not parent:
+        return False
+    parent_text = parent.get_text(" ", strip=True)
+    element_text = price_element.get_text(" ", strip=True)
+    if not element_text:
+        return False
+    idx = parent_text.find(element_text)
+    if idx < 0:
+        return False
+    before = normalize_offer_text(parent_text[:idx])
+    after = normalize_offer_text(parent_text[idx + len(element_text) :])
+    if re.search(r"\b\d+\s*x\s*$", before):
+        return True
+    if any(marker in before[-24:] for marker in ("taksit", "aylik")) or any(
+        marker in after[:24] for marker in ("taksit", "aylik")
+    ):
+        return True
+    if re.match(r"^\s*/\s*(?:100\s*)?(?:kg|gr|g|ml|lt|l|adet)\b", after):
+        return True
+    return False
+
+
 def _extract_primary_card_price(card: BeautifulSoup):
-    """Return the visible main price, never a strike-through or hidden price."""
+    """Return the visible main price, never a strike-through, hidden, installment, or unit price."""
     for price_element in card.select(".a-price"):
         classes = set(price_element.get("class") or [])
         if "a-text-price" in classes or price_element.get("data-a-strike") == "true":
             continue
-        if _is_hidden_element(price_element):
+        if _is_hidden_element(price_element) or _is_installment_or_unit_price(price_element):
             continue
         offscreen = price_element.select_one(".a-offscreen")
         if offscreen and not _is_hidden_element(offscreen):

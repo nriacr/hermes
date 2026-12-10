@@ -295,3 +295,98 @@ class HepsiburadaCartReadTests(unittest.TestCase):
     def test_listing_without_campaign_tags_is_not_evaluated(self):
         offer, session = self.read([listing(6699, tags="kargo-bedava")], evaluation(TIERS), tags="")
         self.assertEqual((offer.price, session.posts), (Decimal("6699"), []))
+
+
+class HepsiburadaPaket3RegressionTests(unittest.TestCase):
+    def test_turkish_capital_i_before_special_marker_preserves_price_slice(self):
+        from hermes.providers.hepsiburada.prices import _prices_after_markers
+
+        text = "İ" * 20 + " Sepete özel 17.949 TL"
+        self.assertEqual(_prices_after_markers(text, ("sepete özel",), skip_campaign_amounts=True), [Decimal("17949")])
+
+    def test_decimal_dot_and_shipping_threshold_noise_handled_properly(self):
+        from hermes.providers.hepsiburada.prices import _parse_price, _valid_prices_from_text
+
+        self.assertEqual(_parse_price("199.90 TL"), Decimal("199.90"))
+        self.assertEqual(_parse_price("17.949 TL"), Decimal("17949"))
+        prices = _valid_prices_from_text(
+            "250 TL üzeri kargo bedava. Bu ürün hızlı teslimat ve kolay iade seçenekleriyle sunulmaktadır. Ürün fiyatı 1.499,00 TL"
+        )
+        self.assertEqual(prices, [Decimal("1499.00")])
+
+    def test_nested_premium_coupon_discount_key_is_ignored(self):
+        from hermes.providers.hepsiburada.prices import _premium_entries_from_nested_value
+
+        nested = {"premium": {"label": "Premium ile", "discount": {"value": 500}, "price": 17949}}
+        entries = _premium_entries_from_nested_value(nested)
+        self.assertEqual([price for price, _ctx in entries], [Decimal("17949")])
+
+    def test_cart_price_handles_naive_end_date_and_highest_discount_coupon(self):
+        coupons = [
+            coupon(3000, 200, end="2099-01-01T00:00:00"),
+            coupon(2000, 400, end="2099-01-01T00:00:00"),
+        ]
+        price, _note = cart.cart_price(evaluation(coupons), listing(3500))
+        self.assertEqual(price, Decimal("3100"))
+
+    def test_cart_price_guards_nonpositive_coupon_and_picks_better_coupon_over_premium(self):
+        coupons = [coupon(100, 200, end="2099-01-01T00:00:00")]
+        price, _note = cart.cart_price(evaluation(coupons), listing(150))
+        self.assertEqual(price, Decimal("150"))
+
+        better_coupons = [coupon(3000, 600, end="2099-01-01T00:00:00")]
+        price, _note = cart.cart_price(evaluation(better_coupons, premium=3400), listing(3500))
+        self.assertEqual(price, Decimal("2900"))
+
+    def test_official_seller_only_prefers_hepsiburada_and_missing_seller_is_not_fabricated(self):
+        mapping = product(price=120000)
+        mapping["prices"] = [{"value": 120000}]
+        html = page(mapping)
+        offer = extract_offer(html, URL, official_seller_only=True)
+        self.assertEqual((offer.seller, offer.price), ("Hepsiburada", Decimal("120000")))
+
+        no_seller_html = "<h1>Test Ürün</h1><div data-test-id='price-current-price'>999,00 TL</div>"
+        no_seller_offer = extract_offer(no_seller_html, URL)
+        self.assertIsNone(no_seller_offer.seller)
+
+        newline_seller_html = "<h1>Test Ürün</h1><span>Satıcı:\nTechStore</span><div data-test-id='price-current-price'>999,00 TL</div>"
+        newline_offer = extract_offer(newline_seller_html, URL)
+        self.assertEqual(newline_offer.seller, "TechStore")
+
+    def test_stale_embedded_variant_offer_does_not_beat_live_variant_page(self):
+        landing_url = "https://www.hepsiburada.com/iphone-p-HBCLANDING"
+        variant_url = URL
+        landing_mapping = product(sku=SKU, price=99999)
+        landing_mapping["prices"] = [{"value": 99999}]
+        live_mapping = product(sku=SKU, price=115000)
+        live_mapping["prices"] = [{"value": 115000}]
+        live_mapping["variants"][0]["variantListing"] = live_mapping["variants"][0]["variantListing"][:1]
+        landing_html = page(landing_mapping)
+        live_html = page(live_mapping)
+        provider = HepsiburadaProvider()
+        with patch.object(provider, "_page", return_value=live_html):
+            offer, fetched_html = provider._page_offer(
+                SimpleNamespace(timeout=5), SimpleNamespace(url=landing_url, official_seller_only=False), landing_html, variant_url
+            )
+        self.assertEqual(offer.price, Decimal("115000"))
+        self.assertEqual(fetched_html, live_html)
+
+    def test_hepsiburada_sessions_are_closed_and_missing_curl_handled(self):
+        closed = []
+
+        class ClosingSession:
+            def get(self, *_args, **_kwargs):
+                return FakeLiveResponse(live_payload(live_listing("Hepsiburada", 111049)))
+
+            def close(self):
+                closed.append(True)
+
+        provider = HepsiburadaProvider()
+        with patch.object(hepsiburada, "curl_requests", SimpleNamespace(Session=ClosingSession)), \
+                patch.object(hepsiburada, "count_curl", lambda r: r):
+            listings = provider._listings(SimpleNamespace(timeout=5), URL)
+        self.assertEqual(len(listings), 1)
+        self.assertEqual(closed, [True])
+
+        with patch.object(hepsiburada, "curl_requests", None):
+            self.assertEqual(provider._listings(SimpleNamespace(timeout=5), URL), [])

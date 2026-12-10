@@ -157,15 +157,24 @@ def note_attempt(method: str, outcome) -> None:
 _curl_winner: dict = {}
 
 
+def _close_session(client) -> None:
+    close = getattr(client, "close", None)
+    if callable(close):
+        with contextlib.suppress(Exception):
+            close()
+
+
 def _curl_first(url: str, timeout: int, check_access=lambda: None):
     """The page from the address curl_cffi read before, or None (nothing remembered or it failed)."""
     candidate = _curl_winner.get(url)
     if not candidate or curl_requests is None:
         return None
     check_access()
+    curl_session = None
     try:
+        curl_session = curl_requests.Session()
         page = _checked(
-            count_curl(curl_requests.Session().get(
+            count_curl(curl_session.get(
                 candidate, headers=hepsiburada_headers(candidate), timeout=timeout,
                 allow_redirects=True, impersonate="chrome124",
             )),
@@ -177,6 +186,8 @@ def _curl_first(url: str, timeout: int, check_access=lambda: None):
         note_attempt("curl_first", _outcome(exc))
         _curl_winner.pop(url, None)
         return None
+    finally:
+        _close_session(curl_session)
 
 
 def _outcome(exc: Exception):
@@ -200,6 +211,7 @@ def _warm_up(session: requests.Session, timeout: int) -> None:
 def _curl_page(url: str, variants: List[str], timeout: int, attempts: List[str], check_access=lambda: None):
     """The first address curl_cffi reads (remembered for the next read), or (None, last error)."""
     last_error: Optional[Exception] = None
+    curl_session = None
     try:
         curl_session = curl_requests.Session()
         for candidate in variants:
@@ -222,6 +234,8 @@ def _curl_page(url: str, variants: List[str], timeout: int, attempts: List[str],
     except Exception as exc:  # noqa: BLE001
         last_error = exc
         attempts.append(_attempt("curl_setup", url, exc))
+    finally:
+        _close_session(curl_session)
     return None, last_error
 
 
@@ -243,22 +257,26 @@ def fetch_hepsiburada_page(session: requests.Session, url: str, timeout: int):
         if page is not None:
             return page
     _warm_up(session, timeout)
-    for method, client in (("requests", session), ("requests_fresh", CountedSession())):
-        for candidate in variants:
-            check_access()
-            try:
-                page = _checked(
-                    client.get(candidate, headers=hepsiburada_headers(candidate), timeout=timeout, allow_redirects=True),
-                    candidate,
-                )
-                note_attempt(method, "ok")
-                return page
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                note_attempt(method, _outcome(exc))
-                attempts.append(_attempt(method, candidate, exc))
-                if client is session:
-                    setattr(session, WARMED_ATTRIBUTE, False)  # the next read starts with a fresh warm-up
+    fresh_client = CountedSession()
+    try:
+        for method, client in (("requests", session), ("requests_fresh", fresh_client)):
+            for candidate in variants:
+                check_access()
+                try:
+                    page = _checked(
+                        client.get(candidate, headers=hepsiburada_headers(candidate), timeout=timeout, allow_redirects=True),
+                        candidate,
+                    )
+                    note_attempt(method, "ok")
+                    return page
+                except Exception as exc:  # noqa: BLE001
+                    last_error = exc
+                    note_attempt(method, _outcome(exc))
+                    attempts.append(_attempt(method, candidate, exc))
+                    if client is session:
+                        setattr(session, WARMED_ATTRIBUTE, False)  # the next read starts with a fresh warm-up
+    finally:
+        _close_session(fresh_client)
     if attempts:
         log(f"Hepsiburada teşhis: deneme={len(attempts)} | akis={' > '.join(attempts[-6:])} | url={url}")
     if last_error:
@@ -474,18 +492,33 @@ class HepsiburadaProvider(Provider):
 
     def _variant_offer(self, ctx, watch, html: str, variant_url: str):
         """Return the variant's payable offer and, when fetched, its own page."""
+        official_only = bool(getattr(watch, "official_seller_only", False))
         offer, variant_html = self._page_offer(ctx, watch, html, variant_url)
         if not variant_html:
             return offer, variant_html
         listings: Optional[List[dict]] = None
         shown = _measure_parse("doğrulama", parser.shown_seller, variant_html, variant_url)
-        if normalize_offer_text(offer.seller or "") != normalize_offer_text(shown):
+        need_live_check = (
+            bool(shown) and normalize_offer_text(offer.seller or "") != normalize_offer_text(shown)
+        ) or (
+            official_only and normalize_offer_text(offer.seller or "") != "hepsiburada"
+        )
+        if need_live_check:
             listings = self._listings(ctx, variant_url)
-            verified = _measure_parse("doğrulama", parser.extract_verified_offer,
-                                      variant_html, variant_url, shown, parser.live_seller_prices(listings))
-            if normalize_offer_text(verified.seller or "") != normalize_offer_text(offer.seller or ""):
-                log(f"Hepsiburada satıcısı canlı listede doğrulanmadı, sayılmadı: {offer.seller} | {format_tl(offer.price, with_currency=True)}")
-            offer = verified
+            live_prices = parser.live_seller_prices(listings)
+            if shown or "hepsiburada" in live_prices:
+                verified = _measure_parse(
+                    "doğrulama",
+                    parser.extract_verified_offer,
+                    variant_html,
+                    variant_url,
+                    shown,
+                    live_prices,
+                    official_seller_only=official_only,
+                )
+                if normalize_offer_text(verified.seller or "") != normalize_offer_text(offer.seller or ""):
+                    log(f"Hepsiburada satıcısı canlı listede doğrulanmadı, sayılmadı: {offer.seller} | {format_tl(offer.price, with_currency=True)}")
+                offer = verified
         return self._with_cart_price(ctx, offer, variant_html, variant_url, listings), variant_html
 
     def _with_cart_price(self, ctx, offer: OfferResult, page_html: str, url: str, listings: Optional[List[dict]]) -> OfferResult:
@@ -502,13 +535,17 @@ class HepsiburadaProvider(Provider):
         payload = hepsiburada_cart.evaluation_payload(listing, product, parser.product_id_from_url(url)) if product else None
         if payload is None:
             return replace(offer, price_note=f"sayfa fiyatı {format_tl(offer.price, with_currency=True)} (kampanya sorgusu kurulamadı)")
+        if curl_requests is None:
+            return replace(offer, price_note=f"sayfa fiyatı {format_tl(offer.price, with_currency=True)} (kampanya sorgusu başarısız)")
         headers = _api_headers(url)
         headers.update(hepsiburada_cart.EVALUATE_HEADERS)
         headers["Origin"] = HOME_URL.rstrip("/")
+        curl_session = None
         try:
             getattr(ctx, "check_access", lambda: None)()
             with _measure_stage("sepet"):
-                response = count_curl(curl_requests.Session().post(
+                curl_session = curl_requests.Session()
+                response = count_curl(curl_session.post(
                     HOME_URL + hepsiburada_cart.EVALUATE_PATH, headers=headers,
                     data=hepsiburada_cart.payload_json(payload).encode(), timeout=ctx.timeout, impersonate="chrome124",
                 ))
@@ -517,38 +554,81 @@ class HepsiburadaProvider(Provider):
         except Exception as exc:  # noqa: BLE001
             log(f"Hepsiburada sepet fiyatı sorgulanamadı: {url} | {exc}")
             return replace(offer, price_note=f"sayfa fiyatı {format_tl(offer.price, with_currency=True)} (kampanya sorgusu başarısız)")
+        finally:
+            _close_session(curl_session)
         if price is None:
             return replace(offer, price_note=f"sayfa fiyatı {format_tl(offer.price, with_currency=True)} ({note})")
         return replace(offer, price=price, price_note=note)
 
     def _listings(self, ctx, url: str) -> List[dict]:
         """The site's live seller list; empty when it cannot be read, so only the shown seller counts."""
+        if curl_requests is None:
+            return []
         api_url = f"{HOME_URL}api/v1/product/listings/{parser.product_id_from_url(url)}"
+        curl_session = None
         try:
             getattr(ctx, "check_access", lambda: None)()
             with _measure_stage("satıcı"):
-                response = count_curl(curl_requests.Session().get(api_url, headers=_api_headers(url), timeout=ctx.timeout, impersonate="chrome124"))
+                curl_session = curl_requests.Session()
+                response = count_curl(curl_session.get(api_url, headers=_api_headers(url), timeout=ctx.timeout, impersonate="chrome124"))
             response.raise_for_status()
             listings = parser.live_listings(response.json())
         except Exception as exc:  # noqa: BLE001
             log(f"Hepsiburada canlı satıcı listesi okunamadı: {api_url} | {exc}")
             return []
+        finally:
+            _close_session(curl_session)
         if not listings:
             log(f"Hepsiburada canlı satıcı listesi boş: {api_url}")
         return listings
 
     def _page_offer(self, ctx, watch, html: str, variant_url: str):
-        embedded_offer = _measure_parse("aday", parser.extract_embedded_variant_offer, html, variant_url)
+        official_only = bool(getattr(watch, "official_seller_only", False))
+        embedded_offer = _measure_parse(
+            "aday",
+            parser.extract_embedded_variant_offer,
+            html,
+            variant_url,
+            official_seller_only=official_only,
+        )
         if variant_url == watch.url:
-            return _lower_offer(embedded_offer, _measure_parse("aday", parser.extract_offer, html, source_url=variant_url)), html
+            return (
+                _lower_offer(
+                    embedded_offer,
+                    _measure_parse(
+                        "aday",
+                        parser.extract_offer,
+                        html,
+                        source_url=variant_url,
+                        official_seller_only=official_only,
+                    ),
+                ),
+                html,
+            )
         if not embedded_offer:
             variant_html = self._page(ctx, variant_url)
-            return _measure_parse("aday", parser.extract_offer, variant_html, source_url=variant_url), variant_html
+            return (
+                _measure_parse(
+                    "aday",
+                    parser.extract_offer,
+                    variant_html,
+                    source_url=variant_url,
+                    official_seller_only=official_only,
+                ),
+                variant_html,
+            )
         variant_html = ""
         try:
-            # The variant's own page can show a lower Premium/cart price.
+            # The variant's own page is authoritative when fetched; stale landing-page JSON must not win.
             variant_html = self._page(ctx, variant_url)
-            return _lower_offer(embedded_offer, _measure_parse("aday", parser.extract_offer, variant_html, source_url=variant_url)), variant_html
+            live_offer = _measure_parse(
+                "aday",
+                parser.extract_offer,
+                variant_html,
+                source_url=variant_url,
+                official_seller_only=official_only,
+            )
+            return live_offer, variant_html
         except Exception as exc:  # noqa: BLE001
             log(f"Hepsiburada varyasyon sayfası premium kontrolü atlandı: {variant_url} | {exc}")
             return embedded_offer, variant_html

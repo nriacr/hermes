@@ -6,6 +6,7 @@ from typing import Optional, Tuple
 
 from ...constants import DEFAULT_PRIORITY, PRIORITY_INTERVAL_SECONDS, normalize_priority
 from ...models import WatchRule
+from .pagecache import selection_signature
 
 
 @dataclass
@@ -28,7 +29,14 @@ class RhythmMixin:
 
     @staticmethod
     def _rhythm_key(watch: WatchRule) -> Tuple:
-        return (watch.url, watch.include_variations, watch.official_seller_only, tuple(watch.excluded_terms))
+        return (
+            watch.name,
+            watch.url,
+            watch.include_variations,
+            watch.official_seller_only,
+            tuple(watch.excluded_terms),
+            selection_signature(watch),
+        )
 
     def next_read_is_main(self, watch: WatchRule) -> bool:
         """The Depo lane reads a product without variants (one page and its used listing). A variant family is

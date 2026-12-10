@@ -34,6 +34,7 @@ VARIATION_LIMIT = 60
 
 
 _page_timings: list = []
+_page_timings_lock = threading.Lock()
 
 
 def _mark(timing: list, name: str) -> None:
@@ -47,18 +48,19 @@ def _note_page_timing(timing: list, size: int) -> None:
     steps = {}
     for before, after in zip(timing, timing[1:], strict=False):
         steps[after[2]] = (after[0] - before[0], after[1] - before[1])
-    _page_timings.append((steps, size))
-    if len(_page_timings) >= 20:
-        n = len(_page_timings)
-        names = list(dict.fromkeys(name for item in _page_timings for name in item[0]))
-        parts = []
-        for name in names:
-            wall = sum(item[0].get(name, (0, 0))[0] for item in _page_timings) / n
-            cpu = sum(item[0].get(name, (0, 0))[1] for item in _page_timings) / n
-            parts.append(f"{name}={wall:.1f}/{cpu:.1f}")
-        log(f"Amazon sayfa işleme: sayfa={n} | {' '.join(parts)} sn (duvar/işlemci, ort.) | "
-            f"html={sum(item[1] for item in _page_timings) / n / 1024:.0f} KB")
-        _page_timings.clear()
+    with _page_timings_lock:
+        _page_timings.append((steps, size))
+        if len(_page_timings) >= 20:
+            n = len(_page_timings)
+            names = list(dict.fromkeys(name for item in _page_timings for name in item[0]))
+            parts = []
+            for name in names:
+                wall = sum(item[0].get(name, (0, 0))[0] for item in _page_timings) / n
+                cpu = sum(item[0].get(name, (0, 0))[1] for item in _page_timings) / n
+                parts.append(f"{name}={wall:.1f}/{cpu:.1f}")
+            log(f"Amazon sayfa işleme: sayfa={n} | {' '.join(parts)} sn (duvar/işlemci, ort.) | "
+                f"html={sum(item[1] for item in _page_timings) / n / 1024:.0f} KB")
+            _page_timings.clear()
 
 # A link check reads at most this many variant pages (a normal family sweep reads more).
 INSPECT_VARIANT_LIMIT = 24
@@ -109,7 +111,7 @@ class AmazonProvider(RhythmMixin, PageCacheMixin, Provider):
     # reads uses caches of its own, so it never gets a page the sweep fetched earlier.
     @property
     def responses(self) -> Dict:
-        return getattr(self._lane_local, "caches", None) or self._cycle_caches["responses"]
+        return (getattr(self._lane_local, "caches", None) or self._cycle_caches)["responses"]
 
     @property
     def pages(self) -> Dict[str, dict]:
@@ -368,7 +370,7 @@ class AmazonProvider(RhythmMixin, PageCacheMixin, Provider):
         for candidate in candidates:
             # Amazon may append ordinary fallback cards to a Depot-only search.
             # They cannot become used stock through a later product-page lookup.
-            if warehouse_search and not candidate.is_warehouse:
+            if warehouse_search and not candidate.is_warehouse and candidate.price is not None:
                 continue
             if excluded_term_in_title(watch, candidate.title):
                 excluded += 1
@@ -391,7 +393,7 @@ class AmazonProvider(RhythmMixin, PageCacheMixin, Provider):
                     try:
                         detailed = self._detail_offers(candidate, ctx, outcome)
                         normal = next((item for item in detailed if not item.is_warehouse), None)
-                        if normal is not None and (
+                        if normal is not None and not candidate.is_warehouse and (
                             is_platform_seller(normal.seller) if watch.official_seller_only else normal.stock_quantity is not None
                         ):
                             # The card stays the authoritative normal price; the

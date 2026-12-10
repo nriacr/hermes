@@ -351,16 +351,17 @@ class AmazonAccess:
     # -- measurement ---------------------------------------------------------------
 
     def stats_line(self) -> str:
-        now_wall = self.wall()
-        slow = max(0, round((self.slow_until - now_wall) / 60))
-        last_hour = len(self.events)
-        last_hour_blocks = sum(1 for _at, blocked in self.events if blocked)
-        return (f"son 60 dk: istek={last_hour}, engel={last_hour_blocks} | bugünkü engel dalgası={self.waves_today()} | "
-                f"pencere={self.window_count()}/{self.limit} (tarama şeridi sınırı={self.limit_for('')}, "
-                f"depo şeridi son 35 dk={len(self.main_starts)}) | eşik={self.threshold if self.threshold is not None else '-'} | "
-                f"anlık={self.rate_per_minute():.1f} istek/dk | sınır={'bir kez düşürüldü' if self.lowered else 'hiç düşmedi'} | "
-                f"son artıştan beri={(now_wall - self.last_raise_at) / 60:.0f} dk | hız kademesi=x{self.speed_factor():g} | "
-                f"başlangıç yarım hızı kalan={slow} dk")
+        with self._lock:
+            now_wall = self.wall()
+            slow = max(0, round((self.slow_until - now_wall) / 60))
+            last_hour = len(self.events)
+            last_hour_blocks = sum(1 for _at, blocked in self.events if blocked)
+            return (f"son 60 dk: istek={last_hour}, engel={last_hour_blocks} | bugünkü engel dalgası={self.waves_today()} | "
+                    f"pencere={self.window_count()}/{self.limit} (tarama şeridi sınırı={self.limit_for('')}, "
+                    f"depo şeridi son 35 dk={len(self.main_starts)}) | eşik={self.threshold if self.threshold is not None else '-'} | "
+                    f"anlık={self.rate_per_minute():.1f} istek/dk | sınır={'bir kez düşürüldü' if self.lowered else 'hiç düşmedi'} | "
+                    f"son artıştan beri={(now_wall - self.last_raise_at) / 60:.0f} dk | hız kademesi=x{self.speed_factor():g} | "
+                    f"başlangıç yarım hızı kalan={slow} dk")
 
     def stats_due(self) -> bool:
         # Both lane threads ask; only one of them may write the line.

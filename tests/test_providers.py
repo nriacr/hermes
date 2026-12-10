@@ -969,6 +969,38 @@ class OtherSiteTests(unittest.TestCase):
         self.assertEqual(kwargs["headers"]["Origin"], "https://www.beymenclub.com")
         self.assertEqual(kwargs["headers"]["Sec-Fetch-Site"], "same-origin")
 
+    def test_amazon_paket3_lane_responses_rhythm_and_warehouse_search_guards(self):
+        provider = AmazonProvider(AmazonClient())
+        try:
+            provider._lane_local.caches = {"responses": {"k": "v"}, "pages": {}, "details": {}}
+            self.assertEqual(provider.responses, {"k": "v"})
+            provider._lane_local.caches = None
+
+            w1 = watch("Kart A", ROOT, variant_filter={"Renk": ["Abis"]})
+            w2 = watch("Kart B", ROOT, variant_filter={"Renk": ["Gümüş"]})
+            self.assertNotEqual(provider._rhythm_key(w1), provider._rhythm_key(w2))
+
+            rule = watch("Edifier", "https://www.amazon.com.tr/s?k=edifier", target="9000", official_seller_only=True)
+            candidates = [AmazonSearchCandidate("Edifier M60", ROOT, Decimal("7500"), is_warehouse=True)]
+            detailed = [SearchResultItem("Edifier M60", ROOT, Decimal("8899"), is_warehouse=False, seller="Amazon.com.tr")]
+            with patch.object(provider, "fetch", return_value="<html></html>"), \
+                    patch.object(amazon_reader, "extract_result_candidates", return_value=candidates), \
+                    patch.object(provider, "_detail_offers", return_value=detailed):
+                with self.assertRaises(EmptySearchResultsHermesError):
+                    list(provider.read(rule, context(), WatchRead()))
+
+            wh_rule = watch("Edifier", "https://www.amazon.com.tr/s?k=edifier&i=warehouse-deals", target="9000")
+            no_price = [AmazonSearchCandidate("Edifier M60", ROOT, None, is_warehouse=False)]
+            wh_detail = [SearchResultItem("Edifier M60", ROOT, Decimal("7100"), is_warehouse=True, seller="Amazon Depo")]
+            with patch.object(provider, "fetch", return_value="<html></html>"), \
+                    patch.object(amazon_reader, "extract_result_candidates", return_value=no_price), \
+                    patch.object(provider, "_detail_offers", return_value=wh_detail) as detail_mock:
+                wh_offers = list(provider.read(wh_rule, context(), WatchRead()))
+            detail_mock.assert_called_once()
+            self.assertEqual([(o.price, o.is_warehouse) for o in wh_offers], [(Decimal("7100"), True)])
+        finally:
+            provider.close()
+
 
 if __name__ == "__main__":
     unittest.main()

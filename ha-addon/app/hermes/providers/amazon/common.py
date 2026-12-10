@@ -17,7 +17,7 @@ AMAZON_SECONDARY_OFFER_SELECTORS = [
 
 AMAZON_SECONDARY_OFFER_PRICE_PATTERN = re.compile(
     r"diger\s+satin\s+alma\s+secenekleri\s+"
-    r"(?P<price>\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?)\s*tl"
+    r"(?P<price>\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d+(?:,\d{2})?)\s*tl"
 )
 
 

@@ -12,8 +12,7 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from ...utils import format_tl
-from .common import _embedded_text
-from ..base import soup_from_html
+from .common import _embedded_text, product_soup
 
 EVALUATE_PATH = "api/v1/withoutAffordability"
 EVALUATE_HEADERS = {
@@ -35,7 +34,7 @@ def _first(pattern: str, text: str) -> str:
 
 def page_product(html: str) -> Optional[dict]:
     """The page fields the evaluation needs; None when the page lacks them."""
-    text = _embedded_text(soup_from_html(html))
+    text = _embedded_text(product_soup(html))
     product_id = _first(r'"productId"\s*:\s*"([0-9A-Za-z]+)"', text)
     definition_id = _first(r'"definitionId"\s*:\s*"?(\d+)', text)
     definition_name = _first(r'"definitionName"\s*:\s*"([^"]+)"', text)
@@ -99,9 +98,12 @@ def _active(coupon: dict, now: datetime) -> bool:
     if not end:
         return True
     try:
-        return datetime.fromisoformat(end) > now
+        parsed = datetime.fromisoformat(end)
     except ValueError:
         return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=now.tzinfo or timezone.utc)
+    return parsed > now
 
 
 def cart_price(response: Any, listing: dict, now: Optional[datetime] = None) -> tuple[Optional[Decimal], str]:
@@ -117,9 +119,6 @@ def cart_price(response: Any, listing: dict, now: Optional[datetime] = None) -> 
     steps = [f"liste {format_tl(base, with_currency=True)}"]
     evaluated = promo.get("campaignEvaluateResult") or {}
     premium = _decimal((evaluated.get("evaluateAsPremiumResult") or {}).get("discountedPrice"))
-    if premium is not None and premium < base:
-        steps.append(f"site Premium hesabı {format_tl(premium, with_currency=True)}")
-        return premium, " → ".join(steps)
     price = base
     campaign = _decimal((evaluated.get("evaluateResult") or {}).get("discountedPrice"))
     if campaign is None:
@@ -134,10 +133,17 @@ def cart_price(response: Any, listing: dict, now: Optional[datetime] = None) -> 
             continue
         discount = _decimal(coupon.get("discount"))
         limit = _decimal(coupon.get("conditionAmount")) or Decimal("0")
-        if discount is not None and price >= limit:
+        if discount is not None and discount > 0 and price >= limit and price - discount > 0:
             usable.append((limit, discount, str(coupon.get("label") or coupon.get("name") or "kupon")))
+    coupon_final = price
+    best_coupon = None
     if usable:
-        limit, discount, label = max(usable, key=lambda item: (item[0], item[1]))
+        best_coupon = max(usable, key=lambda item: (item[1], item[0]))
+        coupon_final = price - best_coupon[1]
+    if premium is not None and 0 < premium < base and (best_coupon is None or premium <= coupon_final):
+        return premium, " → ".join([steps[0], f"site Premium hesabı {format_tl(premium, with_currency=True)}"])
+    if best_coupon is not None:
+        limit, discount, label = best_coupon
         price -= discount
         steps.append(f"Premium kuponu −{format_tl(discount, with_currency=True)} (alt limit {format_tl(limit, with_currency=True)}, {label})")
     steps.append(f"sepette {format_tl(price, with_currency=True)}")

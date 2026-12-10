@@ -88,9 +88,9 @@ def _infer_seller_from_title(title: str) -> str:
     for index, word in enumerate(normalized_words[:5]):
         if word in BRAND_ANCHORS:
             if index == 0:
-                return "Hepsiburada"
+                return ""
             return " ".join(words[:index])
-    return "Hepsiburada"
+    return ""
 
 
 def _is_product_link(link) -> bool:

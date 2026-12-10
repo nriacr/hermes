@@ -179,6 +179,8 @@ def log_cell(value: str, width: int, align: str = "left") -> str:
 
 
 def make_amazon_absolute_url(raw_url: str) -> str:
+    if raw_url.startswith("//"):
+        return f"https:{raw_url}"
     if raw_url.startswith("http://") or raw_url.startswith("https://"):
         return raw_url
     if raw_url.startswith("/"):

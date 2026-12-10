@@ -30,8 +30,6 @@ def _normalize_price_text(text: str) -> str:
     match = PRICE_RE.search(cleaned)
     if match:
         cleaned = match.group(0)
-    if "," not in cleaned and "." in cleaned:
-        cleaned = cleaned.replace(".", "")
     return cleaned
 
 
@@ -62,7 +60,7 @@ def _is_noise_price(text: str, start: int, end: int) -> bool:
     after = normalize_offer_text(text[end : end + 24])
     close_context = f"{before} {after}"
     coupon_context = normalize_offer_text(text[max(0, start - 48) : end + 48])
-    if any(marker in close_context for marker in INSTALLMENT_MARKERS):
+    if any(marker in close_context for marker in (*INSTALLMENT_MARKERS, "kargo", "uzeri", "aylik")):
         return True
     if any(marker in coupon_context for marker in COUPON_MARKERS):
         return True
@@ -116,19 +114,29 @@ def _prices_after_markers(
         pattern = re.compile(re.escape(marker.casefold().replace("’", "'").replace("`", "'").replace("´", "'")))
         for match in pattern.finditer(searchable):
             position = match.start()
-            segment = clean[position : position + window]
-            for match in PRICE_RE.finditer(segment):
-                if skip_campaign_amounts and _is_premium_campaign_amount(segment, match.start(), match.end()):
+            segment = searchable[position : position + window]
+            for price_match in PRICE_RE.finditer(segment):
+                if _is_noise_price(segment, price_match.start(), price_match.end()):
                     continue
-                price = _parse_price(match.group(0))
+                if skip_campaign_amounts and _is_premium_campaign_amount(segment, price_match.start(), price_match.end()):
+                    continue
+                price = _parse_price(price_match.group(0))
                 if price is not None:
                     prices.append(price)
                     break
             else:
-                for match in PRICE_LIKE_RE.finditer(segment):
-                    if skip_campaign_amounts and _is_premium_campaign_amount(segment, match.start(), match.end()):
+                for price_match in PRICE_LIKE_RE.finditer(segment):
+                    if re.match(
+                        r"\s*(?:gb|tb|mb|mp|hz|mah|inch|inc|cm|mm|gr|kg|ml|adet|ay|gun|puan|taksit|%)\b",
+                        segment[price_match.end() :],
+                        re.IGNORECASE,
+                    ):
                         continue
-                    price = _parse_price(match.group(0))
+                    if _is_noise_price(segment, price_match.start(), price_match.end()):
+                        continue
+                    if skip_campaign_amounts and _is_premium_campaign_amount(segment, price_match.start(), price_match.end()):
+                        continue
+                    price = _parse_price(price_match.group(0))
                     if price is not None:
                         prices.append(price)
                         break
@@ -240,6 +248,20 @@ def _price_context_key(context: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", normalized).strip()
 
 
+_BLOCKED_NESTED_PRICE_KEYS = frozenset(
+    {
+        "discount",
+        "discountamount",
+        "conditionamount",
+        "minbasketamount",
+        "shipping",
+        "cargo",
+        "installment",
+        "coupon",
+    }
+)
+
+
 def _premium_entries_from_nested_value(value: Any, parent_context: str = "") -> list[tuple[Decimal, str]]:
     entries: list[tuple[Decimal, str]] = []
     if isinstance(value, dict):
@@ -249,12 +271,14 @@ def _premium_entries_from_nested_value(value: Any, parent_context: str = "") -> 
             if isinstance(item, str) and len(item) <= 120
         )
         context = f"{parent_context} {own_context}".strip()
-        if _price_context_is_premium(context):
+        if _price_context_is_premium(context) and _price_context_allows(context):
             for key in ("value", "amount", "price", "finalPrice", "finalPriceOnSale", "minimumPrice"):
                 price = _number_price(value.get(key))
                 if price is not None:
                     entries.append((price, context))
         for key, nested in value.items():
+            if normalize_offer_text(str(key)).replace(" ", "") in _BLOCKED_NESTED_PRICE_KEYS:
+                continue
             key_context = f"{context} {key}".strip()
             entries.extend(_premium_entries_from_nested_value(nested, key_context))
     elif isinstance(value, list):
