@@ -1,5 +1,6 @@
 # Hermes Development Contract
 
+Shared working preferences for authorized maintainers: [Alfred memory index](https://github.com/nriacr/alfred/blob/main/hafiza/DIZIN.md).
 This file is the authoritative working agreement for coding agents in this
 repository. Read it before making changes. The architecture and the behavior
 of each site are described in `docs/ARCHITECTURE.md`.
