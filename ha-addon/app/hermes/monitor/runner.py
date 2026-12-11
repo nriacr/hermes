@@ -97,8 +97,20 @@ class MonitorService:
         # Set when the loop has ended; until then panel actions are queued.
         self.finished = False
         self.cycle_started_at: Optional[float] = None
+        self._immediate_sites: set[str] = set()
+        self._immediate_lock = threading.Lock()
 
     # -- control from other threads ------------------------------------------
+
+    def check_card_now(self, tracking_id: str) -> tuple[bool, str]:
+        sites = self.monitor.request_card_check(tracking_id)
+        if not sites:
+            return False, "Aktif takip kartı bulunamadı (kart pasif olabilir veya henüz kaydedilmemiş)."
+        with self._immediate_lock:
+            self._immediate_sites.update(sites)
+        self._wake.set()
+        log(f"Tek kart anlık kontrol istendi (yeniden başlatmadan): kart={tracking_id} | siteler={','.join(sites)}")
+        return True, "Kart hemen kontrol sırasına alındı (Hermes yeniden başlatılmadı)."
 
     def submit(self, name: str) -> Command:
         command = COMMANDS[name]()
@@ -308,6 +320,12 @@ class MonitorService:
         try:
             while not self._stop.is_set():
                 now = time.monotonic()
+                with self._immediate_lock:
+                    immediate = set(self._immediate_sites)
+                    self._immediate_sites.clear()
+                for site in immediate:
+                    if site in next_due:
+                        next_due[site] = 0.0
                 while True:
                     try:
                         site, error = completions.get_nowait()
@@ -316,7 +334,9 @@ class MonitorService:
                     workers.pop(site).join()
                     self.site_started.pop(site, None)
                     failures[site] = min(failures[site] + 1, 6) if error else 0
-                    if not error and self.monitor.has_pending_recheck(site):
+                    if not error and self.monitor.has_pending_check_now(site):
+                        next_due[site] = 0.0
+                    elif not error and self.monitor.has_pending_recheck(site):
                         next_due[site] = now + 5.0
                     else:
                         next_due[site] = now + max(self.config.interval_seconds, min(300, 5 * 2 ** failures[site]) if error else 0)

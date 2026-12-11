@@ -551,6 +551,45 @@
   const savingOverlay = document.getElementById('saving-overlay');
   const savingTitle = document.getElementById('saving-title');
   const savingMessage = document.getElementById('saving-message');
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-check-card-now]');
+    if (!button || !settingsForm?.dataset.checkCardPath) return;
+    const cardId = button.dataset.checkCardNow;
+    const status = button.closest('.watch-actions')?.querySelector('[data-check-now-status]');
+    const csrf = settingsForm.querySelector("[name='csrf_token']")?.value || '';
+    button.disabled = true;
+    if (status) status.textContent = 'Gönderiliyor…';
+    try {
+      const response = await fetch(settingsForm.dataset.checkCardPath, {
+        method: 'POST',
+        body: new URLSearchParams({ card_id: cardId, ajax: '1', csrf_token: csrf }),
+        credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (status) status.textContent = response.ok ? 'Sıraya alındı ✓' : (data.message || 'Kontrol başlatılamadı.');
+    } catch {
+      if (status) status.textContent = 'Bağlantı hatası.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+  const importForm = document.querySelector('[data-import-form]');
+  importForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const fileInput = importForm.querySelector('[data-import-file]');
+    const modeSelect = importForm.querySelector('[data-import-mode]');
+    const jsonField = importForm.querySelector('[data-import-json]');
+    const file = fileInput?.files?.[0];
+    if (!file) { window.alert('Önce bir .json yedek dosyası seç.'); return; }
+    if (modeSelect?.value === 'replace' && !window.confirm('Mevcut tüm takip kartların dosyadaki listeyle değiştirilecek. Devam?')) return;
+    jsonField.value = await file.text();
+    if (savingOverlay) {
+      savingTitle.textContent = 'Kartlar yükleniyor';
+      savingMessage.textContent = 'Kaydediliyor, Hermes yeniden başlıyor…';
+      savingOverlay.hidden = false;
+    }
+    importForm.submit();
+  });
   settingsForm?.addEventListener('submit', (event) => {
     if (newWatch) {
       const body = newWatch.querySelector('[data-new-body]');

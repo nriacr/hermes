@@ -131,6 +131,7 @@ class Monitor:
         # This intent is separate from durable price/notification/scheduling state.
         self._startup_watches = {make_watch_key(watch) for watch in config.watches if watch.active} if startup_scan else set()
         self._startup_pending = set(self._startup_watches)
+        self._check_now_keys: set[str] = set()
         self._startup_outcomes: Dict[str, str] = {}
         # Minimum gaps between request starts per site; they span cycles.
         self._spacing: Dict[str, RequestSpacing] = {}
@@ -221,6 +222,26 @@ class Monitor:
                 if isinstance(entry, dict) and entry.get("extreme_drop_recheck_at"):
                     return True
         return False
+
+    def request_card_check(self, tracking_id: str) -> List[str]:
+        """Queue one active card's watches for an immediate read without restarting Hermes."""
+        tracking_id = str(tracking_id or "").strip()
+        if not tracking_id:
+            return []
+        sites = set()
+        with self._lock:
+            for watch in self.config.watches:
+                if watch.active and watch.tracking_id == tracking_id:
+                    self._check_now_keys.add(make_watch_key(watch))
+                    sites.add(watch.site)
+        return sorted(sites)
+
+    def has_pending_check_now(self, site: str) -> bool:
+        with self._lock:
+            return any(
+                watch.active and watch.site == site and make_watch_key(watch) in self._check_now_keys
+                for watch in self.config.watches
+            )
 
     def _watch_names(self) -> Dict[str, List[str]]:
         names: Dict[str, List[str]] = {}
@@ -491,6 +512,9 @@ class Monitor:
         entry = run.state.get(key, {})
         entry = entry if isinstance(entry, dict) else {}
         seller = site_label(watch.site)
+        if key in self._check_now_keys:
+            run.priority_scope[priority]["due"] += 1
+            return True
         retry_after = parse_iso_datetime(entry.get("amazon_no_offer_retry_after"))
         absence_deferred = (key not in self._startup_pending and not scheduling.manually_due(watch, entry) and retry_after is not None
                             and datetime.now(timezone.utc) < retry_after)
@@ -519,6 +543,8 @@ class Monitor:
                 return
             if provider.backs_off_on_protection and self.results._guarded(run, watch, key, entry, seller):
                 return
+            live_check = key in self._check_now_keys
+            self._check_now_keys.discard(key)
             self.results._begin_rows(run, key)
             run.priority_scope[scheduling.watch_priority(watch)]["started"] += 1
             if not run.read_started:
@@ -532,7 +558,7 @@ class Monitor:
         interval = max(self.config.interval_seconds, PRIORITY_INTERVAL_SECONDS.get(scheduling.effective_priority(watch, entry), 0))
         with self._lock:
             startup_read = key in self._startup_pending
-        planned = previous_check.timestamp() + interval if previous_check and not startup_read and not scheduling.manually_due(watch, entry) else None
+        planned = previous_check.timestamp() + interval if previous_check and not startup_read and not live_check and not scheduling.manually_due(watch, entry) else None
         job = self.diagnostics.start(watch.site, key, planned)
         if startup_read:
             with self._lock:
@@ -691,5 +717,6 @@ class Monitor:
             entry = run.state.get(make_watch_key(watch), {})
             entry = entry if isinstance(entry, dict) else {}
             due = (make_watch_key(watch) in self._startup_pending
+                   or make_watch_key(watch) in self._check_now_keys
                    or scheduling.watch_check_due(watch, entry, self.config.interval_seconds))
         return due and provider.next_read_is_main(watch) and provider.read_due(watch)

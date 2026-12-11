@@ -24,7 +24,7 @@ from ..logging_utils import log, redact
 from ..notifier import Pushover
 from .. import siteicons
 from ..providers.registry import PROVIDER_TYPES, ProviderSet
-from ..utils import parse_bool
+from ..utils import local_now, parse_bool
 from . import assets
 from .access import Session, WebAccess
 from .dashboard import clear_dashboard_cache, dashboard_live_html, render_dashboard_page
@@ -32,7 +32,16 @@ from .icons import HERMES_ICON_PNG, HERMES_ICON_SVG, render_web_manifest
 from .pages import link
 from .pin import csrf_field, render_configure_page, render_lock_button, render_pin_change_link, render_pin_page
 from .statistics import clear_statistics_cache, render_statistics_page, statistics_live_html
-from .settings import handle_restart, link_check_result, start_link_check, handle_settings_save, render_restart_page, render_settings_page
+from .settings import (
+    export_cards_payload,
+    handle_cards_import,
+    handle_restart,
+    handle_settings_save,
+    link_check_result,
+    render_restart_page,
+    render_settings_page,
+    start_link_check,
+)
 
 PUBLIC_TOKEN_MIN_LENGTH = 24
 # Text responses above this size are gzip-compressed when the browser accepts it.
@@ -53,6 +62,8 @@ class Runtime(Protocol):
     def reset_price_history(self) -> Tuple[bool, str]: ...
 
     def reset_statistics(self) -> Tuple[bool, str]: ...
+
+    def check_card_now(self, tracking_id: str) -> Tuple[bool, str]: ...
 
 
 @dataclass
@@ -311,6 +322,15 @@ class Router:
         if path == "/runtime":
             return Response(200, json.dumps(self.runtime.metrics(), ensure_ascii=False).encode("utf-8"),
                             "application/json; charset=utf-8")
+        if path == "/settings/export-cards":
+            payload = json.dumps(export_cards_payload(), ensure_ascii=False, indent=2).encode("utf-8")
+            filename = f"hermes-kartlar-{local_now().strftime('%Y%m%d')}.json"
+            return Response(
+                200,
+                payload,
+                "application/json; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
         if path in LIVE_PARTS:
             # The fragment is shown on a top-level page, so its ingress links are relative to ".".
             page_base = request.base if request.base.startswith("/") else "."
@@ -355,6 +375,25 @@ class Router:
             job = form.get("job", [""])[0]
             result = link_check_result(job) if job else {"job": start_link_check(form.get("url", [""])[0], self._providers())}
             return Response(200, json.dumps(result, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        if path == "/settings/check-card":
+            form = self._form(request)
+            card_id = form.get("card_id", [""])[0].strip()
+            handler = getattr(self.runtime, "check_card_now", None)
+            ok, message = handler(card_id) if callable(handler) else (False, "Anlık kontrol şu an kullanılamıyor.")
+            if form.get("ajax") == ["1"]:
+                return Response(
+                    200 if ok else 400,
+                    json.dumps({"ok": ok, "message": message}, ensure_ascii=False).encode("utf-8"),
+                    "application/json; charset=utf-8",
+                )
+            return redirect(request, "settings", saved="ok" if ok else "fail", msg=message)
+        if path == "/settings/import-cards":
+            ok, message = handle_cards_import(request.body)
+            refresh_public_options()
+            clear_dashboard_cache()
+            if not ok:
+                return redirect(request, "settings", saved="fail", msg=message)
+            return redirect(request, "restarting", msg=message, return_to_main="1")
         clear_dashboard_cache()
         if path == "/settings/save":
             ok, message = handle_settings_save(request.body)

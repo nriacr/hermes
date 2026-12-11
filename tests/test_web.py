@@ -1345,3 +1345,62 @@ class Paket1And2RegressionTests(DataFilesMixin, unittest.TestCase):
                     "watches_0_url_1": ["https://www.zara.com/tr/tr/ceket-p1.html"],
                     "watches_0_smart_drop_percent": [bad_pct],
                 })
+
+    def test_check_card_now_endpoint_and_card_export_import_security(self):
+        import urllib.parse
+
+        self.write_options({
+            "pushover_user_key": "secret_user",
+            "pushover_api_token": "secret_push_tok",
+            "api_hash": "secret_api_hash",
+            "telegram_bot_token": "123456:SECRET_BOT_TOKEN_XYZ",
+            "public_dashboard_token": "secret_public_token_1234567890",
+            "takip_edilenler": [
+                {"id": "c1", "name": "Ceket", "target_price": 1500, "url_1": "https://www.zara.com/tr/tr/ceket-p1.html", "active": True},
+            ],
+        })
+        runtime = FakeRuntime()
+        runtime.check_card_now = lambda card_id: (card_id == "c1", "Sıraya alındı" if card_id == "c1" else "Bulunamadı")
+        router = server.Router(runtime)
+
+        # Unauthenticated requests must be rejected.
+        self.assertEqual(router.handle(server.split_request("/settings/export-cards", "GET", b"", False)).status, 401)
+        self.assertEqual(router.handle(server.split_request("/settings/check-card", "POST", b"card_id=c1", False)).status, 401)
+
+        # Authenticated check-card AJAX.
+        ok_resp = self.authorized_request(router, "/settings/check-card", method="POST", body=b"card_id=c1&ajax=1")
+        self.assertEqual(ok_resp.status, 200)
+        self.assertTrue(json.loads(ok_resp.payload.decode("utf-8"))["ok"])
+        bad_resp = self.authorized_request(router, "/settings/check-card", method="POST", body=b"card_id=missing&ajax=1")
+        self.assertEqual(bad_resp.status, 400)
+
+        # Export must contain only cards and zero secrets.
+        export_resp = self.authorized_request(router, "/settings/export-cards", method="GET")
+        self.assertEqual(export_resp.status, 200)
+        exported_text = export_resp.payload.decode("utf-8")
+        for secret in ("secret_user", "secret_push_tok", "secret_api_hash", "SECRET_BOT_TOKEN_XYZ", "secret_public_token_1234567890"):
+            self.assertNotIn(secret, exported_text)
+        exported_json = json.loads(exported_text)
+        self.assertEqual(exported_json["card_count"], 1)
+
+        # Import merge adds only new cards and preserves existing + secrets.
+        import_payload = json.dumps({
+            "takip_edilenler": [
+                {"id": "c1", "name": "Ceket", "target_price": 1500, "url_1": "https://www.zara.com/tr/tr/ceket-p1.html"},
+                {"name": "Bot", "target_price": 2500, "url_1": "https://www.trendyol.com/bot-p-999"},
+            ]
+        })
+        body = urllib.parse.urlencode({"cards_json": import_payload, "mode": "merge"}).encode("utf-8")
+        with patch("hermes.web.settings.save_options_and_restart") as save_mock:
+            resp = self.authorized_request(router, "/settings/import-cards", method="POST", body=body)
+        self.assertEqual(resp.status, 303)
+        self.assertIn("restarting", resp.headers["Location"])
+        saved_opts = save_mock.call_args.args[0]
+        self.assertEqual(len(saved_opts["takip_edilenler"]), 2)
+        self.assertEqual(saved_opts["pushover_api_token"], "secret_push_tok")
+
+        # Invalid URL in import is rejected cleanly.
+        bad_body = urllib.parse.urlencode({"cards_json": json.dumps([{"target_price": 100, "url_1": "https://evil.invalid/x"}]), "mode": "replace"}).encode("utf-8")
+        bad_import = self.authorized_request(router, "/settings/import-cards", method="POST", body=bad_body)
+        self.assertEqual(bad_import.status, 303)
+        self.assertIn("saved=fail", bad_import.headers["Location"])

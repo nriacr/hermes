@@ -9,6 +9,7 @@ import urllib.parse
 from html import escape
 from typing import Any, Dict, List, Optional
 
+import json
 import requests
 
 from .. import traffic
@@ -24,7 +25,16 @@ from ..providers.base import ReadContext
 from ..providers.registry import PROVIDER_TYPES
 from ..storage import load_json
 from ..supervisor import OPTIONS_LOCK, save_options_and_restart, schedule_restart
-from ..utils import detect_site_from_url, format_tl, parse_bool, parse_decimal, site_label, utc_now, watch_name_required_for_url
+from ..utils import (
+    canonical_tracking_url,
+    detect_site_from_url,
+    format_tl,
+    parse_bool,
+    parse_decimal,
+    site_label,
+    utc_now,
+    watch_name_required_for_url,
+)
 from .dashboard import priority_dot
 from .pages import link, render_notice, render_page, render_tool_actions, confirm_script_tag
 
@@ -360,7 +370,14 @@ def watch_form(item: Dict[str, Any], index: int, known_titles=None, steps=None) 
         + f"<div class='watch-fields'>{_common_fields(prefix, item, False, _watch_site(item))}{site_fields}</div>"
         + _edit_variants(item, _watch_site(item), search)
         + (f"<div class='watch-site-options'>{site_flags}</div>" if site_flags else "")
-        + "<div class='watch-actions'><button class='button danger' type='button' data-delete-watch>Sil</button></div>"
+        + "<div class='watch-actions'>"
+        + (
+            f"<button class='button secondary' type='button' data-check-card-now='{escape(str(item.get('id') or ''), quote=True)}'"
+            f"{' disabled' if not parse_bool(item.get('active', True), default=True) else ''}>Şimdi kontrol et</button>"
+            "<span class='check-now-status' data-check-now-status></span>"
+            if str(item.get("id") or "").strip() else ""
+        )
+        + "<button class='button danger' type='button' data-delete-watch>Sil</button></div>"
     )
     return (f"<details data-watch-card data-watch-search='{escape(display_name, quote=True)}'><summary>"
             "<span class='drag-handle' data-drag-handle title='Sürükleyerek sırala' aria-hidden='true'></span>"
@@ -531,7 +548,8 @@ def render_settings_page(base: str, params: Dict[str, List[str]], *, lock_button
     http_notice = render_notice("warn", HTTP_WARNING) if open_http else ""
     body = (
         f"<h2 class='page-heading'>Ayarlar</h2>{http_notice}{notice}"
-        f"<form id='settings-form' method='post' action='{escape(link(base, 'settings/save'), quote=True)}' data-settings-save>"
+        f"<form id='settings-form' method='post' action='{escape(link(base, 'settings/save'), quote=True)}' "
+        f"data-check-card-path='{escape(link(base, 'settings/check-card'), quote=True)}' data-settings-save>"
         "<input type='hidden' name='operation' value='update_existing'>"
         "<input type='hidden' name='watch_order' data-watch-order>"
         f"<input type='hidden' name='watches_count' id='watches-count' value='{new_index + 1}'>"
@@ -544,6 +562,7 @@ def render_settings_page(base: str, params: Dict[str, List[str]], *, lock_button
         + _telegram_section(options)
         + _timing_section(options)
         + "</form>"
+        + _card_backup_section(base)
         + render_tool_actions(base, pin_change
                                  + "<span class='apply-group'><button class='button discard-button' type='button' data-discard>Vazgeç</button>"
                                  "<button class='button primary apply-button' type='submit' form='settings-form' data-apply>Değişiklikleri uygula</button></span>")
@@ -838,6 +857,165 @@ def _add_watch(options, form, existing_watches):
     new_watches[0]["check_now_token"] = utc_now()
     options["takip_edilenler"] = existing_watches + new_watches
     return options, "Yeni takip kaydı eklendi."
+
+
+def _card_backup_section(base: str) -> str:
+    return (
+        "<section class='settings-section card-backup'><h2>Kart listesi yedeği</h2>"
+        "<p class='backup-note'>Yalnızca takip kartlarını indirir; şifre, PIN ve Telegram anahtarları dosyaya konmaz.</p>"
+        "<div class='backup-row'>"
+        f"<a class='button secondary' href='{escape(link(base, 'settings/export-cards'), quote=True)}' download>Kart listesini indir (JSON)</a>"
+        f"<form class='card-import-form' method='post' action='{escape(link(base, 'settings/import-cards'), quote=True)}' data-import-form>"
+        "<input type='file' accept='.json,application/json' data-import-file aria-label='Kart yedek dosyası'>"
+        "<select name='mode' data-import-mode aria-label='Yükleme modu'>"
+        "<option value='merge'>Sadece eksikleri ekle (birleştir)</option>"
+        "<option value='replace'>Mevcut listeyi değiştir</option>"
+        "</select>"
+        "<input type='hidden' name='cards_json' data-import-json>"
+        "<button class='button secondary' type='submit' data-import-submit>Yedekten yükle</button>"
+        "</form></div></section>"
+    )
+
+
+EXPORTABLE_CARD_KEYS = (
+    "id", "name", "target_price", "minimum_price", "exclude_terms", "size", "variant_filter",
+    "night_mode", "night_start", "night_end", "include_variations", "priority",
+    "official_seller_only", "url_1", "url_2", "url_3", "url_4", "url_5",
+    "active", "silent", "test_mode", "notify_on_stock", "smart_drop_percent", "smart_low_90d",
+)
+
+
+def export_cards_payload(options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Export only sanitized tracking cards; never include credentials or tokens."""
+    source = options_with_defaults(read_options() if options is None else options)
+    cards = [
+        {key: item[key] for key in EXPORTABLE_CARD_KEYS if key in item}
+        for item in _as_list(source.get("takip_edilenler"))
+        if isinstance(item, dict)
+    ]
+    return {
+        "format": "hermes-cards-v1",
+        "exported_at": utc_now(),
+        "app_version": APP_VERSION,
+        "card_count": len(cards),
+        "takip_edilenler": cards,
+    }
+
+
+def _sanitize_imported_card(raw: Any, index: int) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError(f"Yedekteki {index + 1}. kart geçersiz.")
+    urls = list(dict.fromkeys(str(raw.get(field) or "").strip() for field in WATCH_URL_FIELDS if str(raw.get(field) or "").strip()))
+    name = str(raw.get("name") or "").strip()
+    target_raw = raw.get("target_price")
+    context = _card_context(index, name, urls)
+    _require_valid_card(context, name, "" if target_raw is None else str(target_raw), urls)
+    target_int = _price_from_form(str(target_raw))
+    if target_int <= 0:
+        raise ValueError(f"{context}: hedef fiyat sıfırdan büyük olmalı.")
+    site = _watch_site({f"url_{i}": u for i, u in enumerate(urls, start=1)})
+    priority = site_priority(raw.get("priority"), site)
+    variant_filter = format_variant_filter(parse_variant_filter(raw.get("variant_filter")))
+    card: Dict[str, Any] = {
+        "id": str(raw.get("id") or "").strip() or uuid.uuid4().hex,
+        "name": name,
+        "target_price": target_int,
+        "include_variations": parse_bool(raw.get("include_variations"), default=False) or bool(variant_filter),
+        "priority": priority,
+        "official_seller_only": parse_bool(raw.get("official_seller_only"), default=False),
+        "active": parse_bool(raw.get("active"), default=True),
+    }
+    if parse_bool(raw.get("silent"), default=False):
+        card["silent"] = True
+    if parse_bool(raw.get("test_mode"), default=False):
+        card["test_mode"] = True
+    if parse_bool(raw.get("notify_on_stock"), default=False):
+        card["notify_on_stock"] = True
+    if raw.get("minimum_price") not in (None, ""):
+        min_int = _price_from_form(str(raw.get("minimum_price")), "Minimum fiyat")
+        if min_int < 0 or min_int > target_int:
+            raise ValueError(f"{context}: minimum fiyat 0 ile hedef fiyat arasında olmalı.")
+        card["minimum_price"] = min_int
+    if raw.get("exclude_terms"):
+        terms = raw.get("exclude_terms")
+        card["exclude_terms"] = ", ".join(str(t).strip() for t in terms if str(t).strip()) if isinstance(terms, list) else str(terms).strip()
+    if parse_bool(raw.get("night_mode"), default=False):
+        night_start = str(raw.get("night_start") or "23:00").strip()
+        night_end = str(raw.get("night_end") or "07:00").strip()
+        if not TIME_PATTERN.fullmatch(night_start) or not TIME_PATTERN.fullmatch(night_end) or night_start == night_end:
+            raise ValueError(f"{context}: gece modu saatleri geçersiz.")
+        card.update(night_mode=True, night_start=night_start, night_end=night_end)
+    if raw.get("size"):
+        card["size"] = str(raw.get("size")).strip()
+    if variant_filter:
+        card["variant_filter"] = variant_filter
+    if raw.get("smart_drop_percent") not in (None, ""):
+        try:
+            pct = int(raw.get("smart_drop_percent"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{context}: akıllı düşüş yüzdesi 1 ile 90 arasında olmalı.") from exc
+        if not 1 <= pct <= 90:
+            raise ValueError(f"{context}: akıllı düşüş yüzdesi 1 ile 90 arasında olmalı.")
+        card["smart_drop_percent"] = pct
+    if parse_bool(raw.get("smart_low_90d"), default=False):
+        card["smart_low_90d"] = True
+    for number, url in enumerate(urls, start=1):
+        card[f"url_{number}"] = url
+    return card
+
+
+def _card_signature(card: Dict[str, Any]) -> tuple:
+    urls = tuple(sorted(canonical_tracking_url(u) for u in watch_urls(card)))
+    return (urls, str(card.get("size") or "").strip(), str(card.get("variant_filter") or "").strip())
+
+
+def import_cards_operation(existing_options: Dict[str, Any], raw_json: str, mode: str = "merge"):
+    if mode not in {"merge", "replace"}:
+        raise ValueError("Geçersiz yükleme modu.")
+    try:
+        parsed = json.loads(raw_json or "")
+    except json.JSONDecodeError as exc:
+        raise ValueError("Yedek dosyası okunamadı (geçersiz JSON).") from exc
+    raw_cards = parsed.get("takip_edilenler") if isinstance(parsed, dict) else parsed
+    if not isinstance(raw_cards, list) or not raw_cards:
+        raise ValueError("Yedek dosyasında geçerli bir takip kartı listesi bulunamadı.")
+    if len(raw_cards) > MAX_WATCH_CARDS:
+        raise ValueError(f"Yedek dosyasında en fazla {MAX_WATCH_CARDS} kart bulunabilir.")
+    validated = [_sanitize_imported_card(raw, index) for index, raw in enumerate(raw_cards)]
+    options = options_with_defaults(existing_options if isinstance(existing_options, dict) else {})
+    existing = [dict(item) for item in _as_list(options.get("takip_edilenler")) if isinstance(item, dict)]
+    if mode == "replace":
+        options["takip_edilenler"] = validated
+        return options, f"{len(validated)} kart yedekten geri yüklendi."
+    existing_ids = {str(item.get("id") or "").strip() for item in existing if item.get("id")}
+    existing_sigs = {_card_signature(item) for item in existing}
+    added = 0
+    skipped = 0
+    for card in validated:
+        sig = _card_signature(card)
+        if card["id"] in existing_ids or sig in existing_sigs:
+            skipped += 1
+            continue
+        existing.append(card)
+        existing_ids.add(card["id"])
+        existing_sigs.add(sig)
+        added += 1
+    options["takip_edilenler"] = existing
+    return options, f"{added} yeni kart eklendi ({skipped} mevcut kart atlandı)."
+
+
+def handle_cards_import(body: bytes):
+    try:
+        form = urllib.parse.parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
+        raw_json = _first(form, "cards_json")
+        mode = _first(form, "mode", "merge") or "merge"
+        with OPTIONS_LOCK:
+            options, change_message = import_cards_operation(read_options(), raw_json, mode)
+            save_options_and_restart(options)
+        log(f"Kart listesi yedekten yüklendi: {change_message}")
+        return True, f"{change_message} Hermes yeniden başlatılıyor."
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Kartlar yüklenemedi: {exc}"
 
 
 def handle_settings_save(body: bytes):

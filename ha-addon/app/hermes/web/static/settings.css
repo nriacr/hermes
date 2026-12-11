@@ -76,3 +76,9 @@ body.ov.settings-page .button[data-check-link]:disabled { opacity:1; } .settings
 .settings-page .sound-toggle .speaker-cross { display:none; } .settings-page .sound-toggle:has(input:checked) { color:var(--mute); } .settings-page .sound-toggle:has(input:checked) .speaker-waves { display:none; } .settings-page .sound-toggle:has(input:checked) .speaker-cross { display:inline; }
 .settings-page .sound-toggle:has(input:focus-visible) svg { outline:2px solid rgba(201,229,154,.6); outline-offset:2px; border-radius:4px; }
 .settings-page .test-step { margin-left:8px; color:var(--mute); font-weight:500; }
+.settings-page .watch-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.settings-page .check-now-status { font-size:12.5px; color:var(--mute); margin-right:auto; }
+.settings-page .backup-note { margin:0 0 12px; color:var(--mute); font-size:13px; }
+.settings-page .backup-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.settings-page .card-import-form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.settings-page .card-import-form input[type='file'] { font-size:13px; color:var(--mute); max-width:240px; }

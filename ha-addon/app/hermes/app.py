@@ -97,6 +97,11 @@ class HermesRuntime:
         schedule_restart()
         return True, f"İstatistik geçmişi silindi ({count} okuma). Fiyat geçmişi korundu. Hermes yeniden başlatılıyor."
 
+    def check_card_now(self, tracking_id: str) -> Tuple[bool, str]:
+        if self.service is None or self.service.finished:
+            return False, "İzleyici şu an çalışmıyor."
+        return self.service.check_card_now(tracking_id)
+
     def stop(self) -> None:
         self.stop_event.set()
         if self.service is not None:

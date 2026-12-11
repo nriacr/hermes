@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.48.0
+
+- Yeniden başlatmadan tek kart "Şimdi kontrol et": Ayarlar sayfasındaki her takip kartına Hermes'i yeniden başlatmadan o kartı hemen kontrol sırasına alan "Şimdi kontrol et" düğmesi eklendi.
+- Kart listesi yedekleme / geri yükleme: Ayarlar sayfasından yalnızca takip kartlarını (hiçbir şifre, PIN veya API anahtarı olmadan) JSON olarak indirme ve "Sadece eksikleri ekle (birleştir)" ya da "Mevcut listeyi değiştir" seçenekleriyle geri yükleme eklendi.
+
 ## 4.47.0
 
 - Giyim mağazalarında stok geldi bildirimi: Zara, H&M, Trendyol, Network ve Beymen Club kartlarına isteğe bağlı "Stok geldi bildirimi" seçeneği eklendi; hem ürünün tamamen stoğa dönmesi hem de seçili renk/bedenlerin stoğa girmesi Pushover ile bildirilir.

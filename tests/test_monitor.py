@@ -1477,6 +1477,29 @@ class PanelCommandTests(CycleTestCase):
             self.run_later(config([rule]), seconds=6)
         self.assertEqual(self.titles_sent(), ["Trendyol fiyat alarmı"])
 
+    def test_check_card_now_runs_12h_card_without_restart(self):
+        from dataclasses import replace
+
+        url = "https://www.trendyol.com/urun-p-777"
+        rule = replace(watch("Anlık Ürün", url, target="500"), priority="12h", tracking_id="card-777")
+        service = runner.MonitorService(config([rule], interval_seconds=60), self.data.files, notifier=self.notify)
+        reads = []
+
+        def fake_read(target_watch, ctx, outcome):
+            reads.append(target_watch.tracking_id)
+            if len(reads) == 1:
+                ok, _msg = service.check_card_now("card-777")
+                self.assertTrue(ok)
+                bad_ok, _bad_msg = service.check_card_now("yok-oyle-kart")
+                self.assertFalse(bad_ok)
+            else:
+                service.stop()
+            return [OfferResult("Anlık Ürün", Decimal("1000"), url=url)]
+
+        with patch.object(TrendyolProvider, "read", side_effect=fake_read):
+            service.run()
+        self.assertEqual(reads, ["card-777", "card-777"])
+
 
 if __name__ == "__main__":
     unittest.main()
