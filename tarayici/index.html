@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes Tarayıcı</title>
+<body style="background:#202124;color:white;font-family:sans-serif">
+<p>Raspberry Pi tarayıcısına bağlanılıyor…</p>
+<script>
+const target = new URL('vnc.html', location.href);
+target.searchParams.set('autoconnect', '1');
+target.searchParams.set('resize', 'scale');
+target.searchParams.set('path', new URL('websockify', location.href).pathname.replace(/^\//, ''));
+location.replace(target.href);
+</script></body></html>

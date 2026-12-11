@@ -13,6 +13,7 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-12-11 · Agent: Claude · Hermes Tarayıcı eklentisi (`local_hermes_browser` 0.2.5) Alfred'den bu depoya taşındı: `tarayici/` (kod aynı, eklenti adı ve veri aynı), kurucu `tools/install_tarayici.sh` (Alfred `tools/app_install.sh`, `HA_APP_SRC=tarayici`), test `tests/test_tarayici.py`. Kişisel veri ve sır taraması temiz (yalnız kod, jeton çalışma anında üretilir). Not: bu depo mağaza olarak eklenirse `tarayici/config.yaml` de listelenebilir; Pi'deki kurulum yerel eklentidir.
 - 2026-12-11 · Agent: Claude · Canlıya alınmayan üç dal silindi (proje sahibi kararı 12-11): `preview-u3` son commit `5698ed4`, `preview-u7` son commit `6f52b1d`, `modern-pastel-ui-redesign-1962889358821563364` son commit `39c6d96`; hepsi canlıya alınmadı. Kayıtları `calismalar/` altından kaldırıldı.
 
 - 2026-12-11 · Agent: Gemini · Hermes 4.49.4 (2db6114) canlı: Amazon yeni oturumda kayıtlı çerez yoksa önce ana sayfayı (`https://www.amazon.com.tr/`) ziyaret edip ziyaretçi çerezi alır (`client.py`: `_warm_homepage`), ana sayfa koruma döndürürse ürün isteğini atmaz. 934 test + `tools/check.sh` geçti; canlı 4.49.4 (`769724e3_hermes`) `started`, `healthy: true`, kart/durum/fiyat verisi korundu. Yedek: <yedek-kimliği> (günlük şifreli tam yedek). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 157594c.
