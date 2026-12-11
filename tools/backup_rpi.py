@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -50,13 +51,21 @@ def newest_backup(helper, require_protected=False):
     raise ValueError("Hermes'i içeren tam kapsamlı bir yedek bulunamadı; kurulum durduruldu.")
 
 
+def finite_hours(text):
+    """A finite, positive hour limit; nan/inf would silently disable the age check."""
+    value = float(text)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("Yedek yaş sınırı sonlu ve pozitif bir saat olmalı.")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backup")
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--version", action="store_true")
     parser.add_argument("--date", action="store_true", help="print the backup's date")
-    parser.add_argument("--max-age-hours", type=float,
+    parser.add_argument("--max-age-hours", type=finite_hours,
                         help="stop when the selected backup is older (rollback would lose newer data)")
     args = parser.parse_args()
     workspace = Path(__file__).resolve().parents[2]

@@ -9,6 +9,7 @@ if [ -z "${HA_DEPLOY_LOCK_PID:-}" ]; then
 fi
 "$HA_REPO_DIR/bin/ha-exclusive" --check
 SSH_HELPER="${HA_SSH_HELPER:-$HA_REPO_DIR/bin/ha-ssh}"
+. "$SCRIPT_DIR/require_host.sh"
 # The Pi's address lives only in the private Alfred repo (bin/ha-ssh); this public repo never carries it.
 if [ -z "${HA_HOST:-}" ]; then
   HA_HOST="$(sed -n 's/^HA_HOST="${HA_HOST:-\(.*\)}"$/\1/p' "$HA_REPO_DIR/bin/ha-ssh")"

@@ -110,6 +110,14 @@ class BackupAgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._run(5, limit=1)
 
+    def test_non_finite_age_limit_is_rejected(self):
+        for bad in ("nan", "inf", "-1", "-5", "0", "abc"):
+            with patch("sys.argv", ["backup_rpi", "--backup", "safe_slug", "--max-age-hours", bad]), \
+                 patch("tools.backup_rpi.backup_info") as info, contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    main()
+            info.assert_not_called()
+
     def test_age_limit_never_blocks_a_restore(self):
         data = {"type": "full", "addons": [{"slug": APP}], "date": "2020-01-01T00:00:00+00:00"}
         with patch("sys.argv", ["backup_rpi", "--backup", "safe_slug", "--restore", "--max-age-hours", "1"]), \

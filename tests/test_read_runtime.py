@@ -19,6 +19,15 @@ class RuntimeBaseTests(unittest.TestCase):
             runtime_base({"HA_HOST": " "})
         self.assertEqual(runtime_base({"HA_URL": "http://x:1", "HA_HOST": ""}), "http://x:1")
 
+    def test_bad_address_stops_before_any_home_assistant_call(self):
+        from unittest.mock import patch
+        from pathlib import Path
+        from tools import read_runtime
+        with patch.dict("os.environ", {"HA_HOST": " ", "HA_URL": ""}), \
+             patch.object(read_runtime, "rpc", side_effect=AssertionError("rpc called")):
+            with self.assertRaises(ValueError):
+                read_runtime.read_runtime(Path("/nonexistent"))
+
 
 if __name__ == "__main__":
     unittest.main()

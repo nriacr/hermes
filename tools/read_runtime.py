@@ -49,6 +49,7 @@ def rpc(helper: Path, endpoint: str, method: str = "get") -> dict:
 
 
 def read_runtime(workspace: Path) -> dict:
+    base = runtime_base()  # validate the address before any Home Assistant call
     helper = workspace / "bin/ha-ws"
     info = rpc(helper, f"/addons/{APP}/info")
     entry = str(info.get("ingress_entry") or "")
@@ -59,7 +60,6 @@ def read_runtime(workspace: Path) -> dict:
     session = str(rpc(helper, "/ingress/session", "post").get("session") or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session):
         raise ValueError("invalid ingress session")
-    base = runtime_base()
     for path in ("internal/runtime", "runtime"):
         request = urllib.request.Request(f"{base}/api/hassio_ingress/{entry}/{path}",
                                          headers={"Cookie": f"ingress_session={session}"})

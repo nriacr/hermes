@@ -19,7 +19,7 @@
    5. Davranışa özgü canlı doğrulamayı yap; ilgili `changelogs/durum.md` satırlarını güncelle ([kayıt kuralları](kredi-ve-kayit.md)). Yapılmayan test veya kurulumu yapıldı diye yazma.
 6. Yayın koordinatörü kaldırıldı (14 Ekim 2026): yetkili ajanlar kendi değişikliklerini mevcut insan talimatıyla yayımlar; sohbet kimliği, `HA_RELEASE_OPERATOR` veya kuyruk onayı gerekmez.
 
-**Yedek ve geri alma:** politika tek yerde, [Alfred yedek ve kullanıcı verisi tarifi](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md#hermes-kurulum-ve-geri-alma). Kod geri alma komutu: `sh tools/prepare_code_rollback.sh <iyi-commit>`; `tools/rollback_rpi.sh` veri geri yükler, yalnız açık onayla.
+**Yedek ve geri alma:** politika tek yerde, [Alfred yedek ve kullanıcı verisi tarifi](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md#hermes-kurulum-ve-geri-alma). Kod geri alma komutu: `sh tools/prepare_code_rollback.sh <iyi-commit>`.
 
 ## Kabul
 
@@ -29,4 +29,4 @@
 
 ## Durma koşulu
 
-- Çalışma kopyası kirliyse, HEAD `origin/main` değilse veya yedek 36 saatten eskiyse kurulumu başlatma; atlatma. Yapılandırma kontrolü başarısızsa yeniden başlatma. Emin değilsen dur ve proje sahibine sor. Veri geri yükleme ayrı açık insan yetkisi ister.
+- Kurulum kapıları ve veri geri yükleme yetkisi: [yedek ve geri alma politikası](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md#hermes-kurulum-ve-geri-alma). Yapılandırma kontrolü başarısızsa yeniden başlatma. Emin değilsen dur ve proje sahibine sor.

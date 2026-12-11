@@ -9,6 +9,7 @@ if [ -z "${HA_DEPLOY_LOCK_PID:-}" ]; then
 fi
 "$HA_REPO_DIR/bin/ha-exclusive" --check
 SSH_HELPER="${HA_SSH_HELPER:-$HA_REPO_DIR/bin/ha-ssh}"
+. "$SCRIPT_DIR/require_host.sh"
 BACKUP="${1:?Kullanım: sh tools/rollback_rpi.sh YEDEK_KODU}"
 case "$BACKUP" in *[!a-zA-Z0-9_-]*) printf 'Geçersiz yedek kodu.\n' >&2; exit 1;; esac
 # This restores Hermes's /data too: price history, notification memory and settings return to the
