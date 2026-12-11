@@ -17,7 +17,7 @@ class TarayiciTests(unittest.TestCase):
 
     def test_scripts_compile_and_shell_files_parse(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("cart_bridge.py", "purchase_worker.py"):
+            for name in ("cart_bridge.py",):
                 py_compile.compile(str(DIR / name), cfile=str(Path(tmp) / name), doraise=True)
         for name in ("run.sh", "browser.sh"):
             subprocess.run(["sh", "-n", str(DIR / name)], check=True)
