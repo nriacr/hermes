@@ -489,7 +489,7 @@ class HMProvider(Provider):
     def begin_cycle(self) -> None:
         self.pages = {}
 
-    card_options = ("size", "variant_filter")
+    card_options = ("size", "variant_filter", "notify_on_stock")
 
     def inspect(self, url, ctx):
         """Every colour of the page (its swatches) with each size, price and stock."""

@@ -229,6 +229,11 @@ def _prepare_watch(item):
     # Pre-3.12 cards (high/medium/low or none) are read every 6 hours until they are saved again.
     priority = normalize_priority(item.get("priority"))
     size = str(item.get("size") or "").strip()
+    smart_drop_percent = _optional_int(item.get("smart_drop_percent"), "smart_drop_percent")
+    if smart_drop_percent is not None and not (1 <= smart_drop_percent <= 90):
+        raise HermesError(f"Takip edilen ({context_name}) için akıllı düşüş yüzdesi 1 ile 90 arasında olmalı.")
+    smart_low_90d = parse_bool(item.get("smart_low_90d"), default=False)
+    notify_on_stock = parse_bool(item.get("notify_on_stock"), default=False)
     # A card may contain several links, but all of them belong to the same
     # tracking rule. This keeps their results separate from another card.
     tracking_id = str(item.get("id") or tracking_card_id(name, target_price, size, [url for url, _ in supported_urls]))
@@ -251,6 +256,9 @@ def _prepare_watch(item):
                 official_seller_only=parse_bool(item.get("official_seller_only"), default=False),
                 silent=parse_bool(item.get("silent"), default=False) and site != SITE_TOGG,
                 test_mode=parse_bool(item.get("test_mode"), default=False) and site == SITE_TOGG,
+                notify_on_stock=notify_on_stock,
+                smart_drop_percent=smart_drop_percent if site != SITE_TOGG else None,
+                smart_low_90d=smart_low_90d and site != SITE_TOGG,
                 check_now_token=str(item.get("check_now_token") or "").strip(),
                 max_items_to_scan=SEARCH_RESULT_LIMIT,
                 active=True,

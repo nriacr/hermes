@@ -316,7 +316,10 @@ class MonitorService:
                     workers.pop(site).join()
                     self.site_started.pop(site, None)
                     failures[site] = min(failures[site] + 1, 6) if error else 0
-                    next_due[site] = now + max(self.config.interval_seconds, min(300, 5 * 2 ** failures[site]) if error else 0)
+                    if not error and self.monitor.has_pending_recheck(site):
+                        next_due[site] = now + 5.0
+                    else:
+                        next_due[site] = now + max(self.config.interval_seconds, min(300, 5 * 2 ** failures[site]) if error else 0)
                 # Destructive panel commands never race a reader. Work is deferred briefly to apply them.
                 if not workers and not self._commands.empty():
                     with self.monitor._lock:

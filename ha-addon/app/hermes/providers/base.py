@@ -284,6 +284,12 @@ class Provider:
     card_options: tuple = ()
     # Whether a card of this site may mute its notifications (Togg never: its own night window is enough).
     allows_silent = True
+    # Whether a card of this site may use smart 30d/90d drop alerts.
+    allows_smart_alerts = True
+
+    def notifies_stock(self, watch) -> bool:
+        """True when stock-return alerts are active for this provider/watch."""
+        return bool(self.notifies_stock_return or (getattr(watch, "notify_on_stock", False) and "notify_on_stock" in self.card_options))
 
     def set_request_delay(self, minimum: float, maximum: float) -> None:
         """The configured random wait before a request; only providers that space their own requests use it."""

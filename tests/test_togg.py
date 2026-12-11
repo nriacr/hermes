@@ -202,6 +202,35 @@ class ToggCycleTests(CycleTestCase):
         self.assertEqual(product_price(item), Decimal("2193999.99"))
         self.assertEqual(product_price({"name": V2, "price": {"sct_25": {"with_all_taxes": "-5"}}}), Decimal(0))
 
+    def test_togg_new_model_collection_handle_and_per_collection_cache(self):
+        from hermes.providers.togg import collection_handle_for
+
+        self.assertEqual(collection_handle_for("https://configurator.togg.com.tr/"), "t10x-configurator")
+        self.assertEqual(collection_handle_for("https://configurator.togg.com.tr/t10f"), "t10f-configurator")
+        self.assertEqual(collection_handle_for("https://www.togg.com.tr/t10f"), "t10f-configurator")
+        self.assertEqual(collection_handle_for("https://configurator.togg.com.tr/?collectionHandle=t10f-configurator"), "t10f-configurator")
+        self.assertEqual(collection_handle_for("https://configurator.togg.com.tr/", "T10F V2 RWD Uzun Menzil"), "t10f-configurator")
+
+        provider = ToggProvider()
+        t10f_name = "T10F V2 RWD Uzun Menzil"
+        session = Mock()
+        session.get.side_effect = [
+            SimpleNamespace(status_code=200, text=payload(V2)),
+            SimpleNamespace(status_code=200, text=payload(t10f_name)),
+        ]
+        ctx = ReadContext(timeout=5, session=session)
+        self.assertEqual(provider.read(watch(V2, URL), ctx, WatchRead())[0].title, V2)
+        self.assertEqual(provider.read(watch(t10f_name, "https://www.togg.com.tr/t10f"), ctx, WatchRead())[0].title, t10f_name)
+        self.assertEqual(provider.read(watch(t10f_name, "https://configurator.togg.com.tr/t10f"), ctx, WatchRead())[0].title, t10f_name)
+        self.assertEqual(session.get.call_count, 2)
+
+        preview_session = Mock()
+        preview_session.get.return_value = SimpleNamespace(status_code=200, text=payload(t10f_name))
+        preview = provider.inspect("https://configurator.togg.com.tr/t10f", ReadContext(timeout=5, session=preview_session))
+        self.assertEqual(preview.title, "Togg T10F")
+        self.assertEqual(preview.dimensions, {"Model": [t10f_name]})
+        self.assertIn("collectionHandle=t10f-configurator", preview_session.get.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

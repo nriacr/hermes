@@ -28,6 +28,9 @@ class WatchRule:
     silent: bool = False
     # Togg test mode: a failed read moves the card to its next longer interval (state keeps the step).
     test_mode: bool = False
+    notify_on_stock: bool = False
+    smart_drop_percent: Optional[int] = None
+    smart_low_90d: bool = False
     check_now_token: str = ""
     max_items_to_scan: int = 60
     active: bool = True

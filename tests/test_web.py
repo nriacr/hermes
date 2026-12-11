@@ -986,7 +986,7 @@ class SettingsTests(DataFilesMixin, unittest.TestCase):
         zara = settings.watch_form({"name": "Polo", "url_1": "https://www.zara.com/tr/tr/polo-p01234567.html"}, 0)
         self.assertIn(">Beden<", zara)
         self.assertNotIn(">Varyant<", zara)
-        for removed in ("Bildirim zamanı", "90 gün", "24 saat sustur", "Hariç tut", ">Ürün adı<"):
+        for removed in ("Bildirim zamanı", "24 saat sustur", "Hariç tut", ">Ürün adı<"):
             self.assertNotIn(removed, zara)
         self.assertIn("data-active-switch", zara)
         amazon = settings.watch_form({"name": "Kulaklık", "variant_filter": "Renk=Siyah", "url_1": "https://www.amazon.com.tr/dp/B000000001"}, 1)
@@ -1080,7 +1080,7 @@ class SettingsTests(DataFilesMixin, unittest.TestCase):
                                  {"Beden": ["M", "L"]})
         provider = SimpleNamespace(card_options=("size",), inspect=lambda url, ctx: preview)
         result = settings.check_link("https://www.zara.com/tr/tr/polo-p01234567.html", {"zara": provider})
-        self.assertEqual((result["ok"], result["options"], result["dimensions"]), (True, ["size", "silent"], {"Beden": ["M", "L"]}))
+        self.assertEqual((result["ok"], result["options"], result["dimensions"]), (True, ["size", "notify_on_stock", "smart_drop", "silent"], {"Beden": ["M", "L"]}))
         self.assertEqual(result["variants"][1], {"label": "L", "price": "899 TL", "in_stock": False, "attributes": {"Beden": "L"}})
         self.assertEqual(settings.check_link("https://example.com/urun", {}), {"ok": False, "error": "Bu site desteklenmiyor."})
 
@@ -1313,3 +1313,35 @@ class Paket1And2RegressionTests(DataFilesMixin, unittest.TestCase):
         self.assertNotIn("−%0,0", out)
         hist_only = dashboard.render_summary({"rows": [], "stock_rows": []}, {}, {}, [], (2, "<ul><li>ok</li></ul>"))
         self.assertIn("Fırsat Geçmişi", hist_only)
+
+    def test_notify_on_stock_and_smart_drop_settings_and_validation(self):
+        zara_card = {"id": "z1", "name": "Ceket", "target_price": 1500, "url_1": "https://www.zara.com/tr/tr/ceket-p1.html",
+                     "notify_on_stock": True, "smart_drop_percent": 15, "smart_low_90d": True, "active": True}
+        togg_card = {"id": "t1", "name": "T10X V2", "target_price": 2000000, "url_1": "https://configurator.togg.com.tr/", "active": True}
+        zara_html = settings.watch_form(zara_card, 0)
+        togg_html = settings.watch_form(togg_card, 1)
+        self.assertIn("name='watches_0_notify_on_stock' value='1' checked", zara_html)
+        self.assertIn("name='watches_0_smart_drop_percent'", zara_html)
+        self.assertIn("name='watches_0_smart_low_90d' value='1' checked", zara_html)
+        self.assertNotIn("notify_on_stock", togg_html)
+        self.assertNotIn("smart_drop_percent", togg_html)
+        self.assertNotIn("smart_low_90d", togg_html)
+
+        built = settings.build_watches({
+            "watches_count": ["1"],
+            "watches_0_name": ["Ceket"],
+            "watches_0_target_price": ["1500"],
+            "watches_0_url_1": ["https://www.zara.com/tr/tr/ceket-p1.html"],
+            "watches_0_active": ["1"],
+            "watches_0_notify_on_stock": ["1"],
+            "watches_0_smart_drop_percent": ["20"],
+            "watches_0_smart_low_90d": ["1"],
+        })
+        self.assertEqual((built[0]["notify_on_stock"], built[0]["smart_drop_percent"], built[0]["smart_low_90d"]), (True, 20, True))
+        for bad_pct in ("0", "95", "abc"):
+            with self.assertRaisesRegex(ValueError, "1 ile 90"):
+                settings.build_watches({
+                    "watches_count": ["1"], "watches_0_target_price": ["1500"],
+                    "watches_0_url_1": ["https://www.zara.com/tr/tr/ceket-p1.html"],
+                    "watches_0_smart_drop_percent": [bad_pct],
+                })

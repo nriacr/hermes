@@ -2,7 +2,7 @@ import os
 import secrets
 from pathlib import Path
 
-APP_VERSION = "4.46.0"
+APP_VERSION = "4.47.0"
 PROCESS_BOOT_ID = secrets.token_hex(6)
 
 # Persistent add-on data. File names are a public interface: 2.x releases read

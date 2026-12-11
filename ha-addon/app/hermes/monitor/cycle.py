@@ -212,6 +212,16 @@ class Monitor:
                     "completed": sum(outcome != "interrupted" for outcome in outcomes),
                     "successful": sum(outcome in SUCCESS_OUTCOMES for outcome in outcomes)}
 
+    def has_pending_recheck(self, site: str) -> bool:
+        with self._lock:
+            for watch in self.config.watches:
+                if not watch.active or watch.site != site:
+                    continue
+                entry = self._state.get(make_watch_key(watch), {})
+                if isinstance(entry, dict) and entry.get("extreme_drop_recheck_at"):
+                    return True
+        return False
+
     def _watch_names(self) -> Dict[str, List[str]]:
         names: Dict[str, List[str]] = {}
         for watch in self.config.watches:

@@ -148,7 +148,7 @@ def extract_offers(html: str, source_url: str = "", size: str = "") -> list[Offe
 class NetworkProvider(Provider):
     site = SITE_NETWORK
 
-    card_options = ("size",)
+    card_options = ("size", "notify_on_stock")
 
     def inspect(self, url, ctx):
         html = read_site_html(fetch_with_retries(ctx.session, url, ctx.timeout), "Network")

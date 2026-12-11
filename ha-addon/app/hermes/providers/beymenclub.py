@@ -337,7 +337,7 @@ def fetch_beymenclub_size_summary(session: requests.Session, product_url: str, p
 class BeymenClubProvider(Provider):
     site = SITE_BEYMENCLUB
 
-    card_options = ("size",)
+    card_options = ("size", "notify_on_stock")
 
     def inspect(self, url, ctx):
         html = read_site_html(fetch_beymenclub_page(ctx.session, url, ctx.timeout), "Beymen Club")

@@ -141,11 +141,8 @@ def clear_price_history(state: Dict[str, Any]) -> int:
 # -- notification suppression ---------------------------------------------------
 
 
-def should_alert(state_entry: Dict[str, Any], current_price: Decimal, target_price: Decimal, warehouse: bool = False) -> bool:
-    """Under target: a new or lower price alerts; the same price alerts again after 24 hours."""
-    # A warehouse (Depo) price change usually means another unit, so any change under target alerts again.
-    if current_price > target_price:
-        return False
+def should_smart_alert(state_entry: Dict[str, Any], current_price: Decimal, warehouse: bool = False) -> bool:
+    """Smart drop alert: ignores target_price and suppresses repeats for 24 hours unless price drops further."""
     pending = state_decimal(state_entry.get("pending_alert_price"))
     if pending is not None and (current_price == pending if warehouse else current_price >= pending):
         return False
@@ -163,6 +160,14 @@ def should_alert(state_entry: Dict[str, Any], current_price: Decimal, target_pri
         return False
     elapsed = (local_now().astimezone(timezone.utc) - last_alerted_at).total_seconds()
     return elapsed >= NOTIFY_REPEAT_SECONDS
+
+
+def should_alert(state_entry: Dict[str, Any], current_price: Decimal, target_price: Decimal, warehouse: bool = False) -> bool:
+    """Under target: a new or lower price alerts; the same price alerts again after 24 hours."""
+    # A warehouse (Depo) price change usually means another unit, so any change under target alerts again.
+    if current_price > target_price:
+        return False
+    return should_smart_alert(state_entry, current_price, warehouse)
 
 
 def reset_alert_after_missing(state_entry: Dict[str, Any], seller: str, product_name: str) -> Dict[str, Any]:
@@ -183,7 +188,7 @@ def clear_notification_suppression(state: Dict[str, Any]) -> int:
     reset_count = 0
     for _key, entry in entries(state):
         changed = False
-        for field_name in ("last_alerted_price", "last_alerted_at", "last_checked_at", "pending_alert_price"):
+        for field_name in ("last_alerted_price", "last_alerted_at", "last_checked_at", "pending_alert_price", "extreme_drop_candidate"):
             if field_name in entry:
                 entry.pop(field_name, None)
                 changed = True

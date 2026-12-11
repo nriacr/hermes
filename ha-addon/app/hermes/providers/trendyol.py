@@ -326,7 +326,7 @@ def coupon_headers(url: str) -> dict:
 class TrendyolProvider(Provider):
     site = SITE_TRENDYOL
 
-    card_options = ("size", "variant_filter")
+    card_options = ("size", "variant_filter", "notify_on_stock")
 
     def __init__(self) -> None:
         self.family_colors: dict[tuple[str, str], tuple[str, float]] = {}

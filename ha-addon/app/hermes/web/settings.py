@@ -31,8 +31,12 @@ from .pages import link, render_notice, render_page, render_tool_actions, confir
 OTHER_SITE = "Diğer"
 TIME_PATTERN = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 # Card options each site shows besides the common ones.
-SITE_OPTIONS = {provider.site: provider.card_options + (("silent",) if provider.allows_silent else ())
-                for provider in PROVIDER_TYPES}
+SITE_OPTIONS = {
+    provider.site: provider.card_options
+    + (("smart_drop",) if provider.allows_smart_alerts else ())
+    + (("silent",) if provider.allows_silent else ())
+    for provider in PROVIDER_TYPES
+}
 MAX_WATCH_CARDS = 500
 STALE_PAGE_MESSAGE = "Ayar sayfası eskimiş: takip listesi bu sayfa açıldıktan sonra değişti. Sayfayı yenile ve değişikliği tekrar yap."
 
@@ -232,6 +236,15 @@ def _site_options(prefix, item, site, search) -> tuple:
                          f"value='{escape(str(item.get('variant_filter') or ''), quote=True)}' data-variant-filter>")
         elif option == "official_seller_only":
             flags.append(_checkbox(prefix, option, SELLER_LABELS.get(site, "Platform satıcısı"), item.get(option, False)))
+        elif option == "notify_on_stock":
+            flags.append(_checkbox(prefix, option, "Stok geldi bildirimi", item.get(option, False)))
+        elif option == "smart_drop":
+            parts.append(
+                f"<label>Akıllı düşüş (30g ort. %)<input type='number' inputmode='numeric' min='1' max='90' step='1' "
+                f"placeholder='Kapalı' name='{escape(prefix + 'smart_drop_percent', quote=True)}' "
+                f"value='{escape(str(item.get('smart_drop_percent') or ''), quote=True)}'></label>"
+            )
+            flags.append(_checkbox(prefix, "smart_low_90d", "90 günün yeni dibi", item.get("smart_low_90d", False)))
         elif option == "night_mode":
             flags.append(_night_mode(prefix, item))
         elif option == "silent":
@@ -368,11 +381,14 @@ def new_watch_form(index: int, check_path: str) -> str:
         f"<div class='size-boxes' data-site-option='size' data-size-boxes hidden></div>"
         f"<input type='hidden' name='{escape(prefix + 'size', quote=True)}' data-sizes>"
         f"<label data-site-option='exclude_terms' hidden>Hariç tut<input type='text' name='{escape(prefix + 'exclude_terms', quote=True)}'></label>"
+        f"<label data-site-option='smart_drop' hidden>Akıllı düşüş (30g ort. %)<input type='number' inputmode='numeric' min='1' max='90' step='1' placeholder='Kapalı' name='{escape(prefix + 'smart_drop_percent', quote=True)}'></label>"
     )
     site_flags = (
         hidden("night_mode", _night_mode(prefix, {}))
         + hidden("silent", _sound_toggle(prefix, False, "Bildirim sesi"))
         + hidden("test_mode", _checkbox(prefix, "test_mode", "Test modu", False))
+        + hidden("notify_on_stock", _checkbox(prefix, "notify_on_stock", "Stok geldi bildirimi", False))
+        + hidden("smart_drop", _checkbox(prefix, "smart_low_90d", "90 günün yeni dibi", False))
         + hidden("official_seller_only", _checkbox(prefix, "official_seller_only", "Platform satıcısı", False)
                  .replace(">Platform satıcısı</label>", "><span data-seller-label></span></label>"))
     )
@@ -623,6 +639,19 @@ def build_watch(form: Dict[str, List[str]], index: int) -> Optional[Dict[str, An
         item["silent"] = True
     if prefix + "test_mode" in form:
         item["test_mode"] = True
+    if prefix + "notify_on_stock" in form:
+        item["notify_on_stock"] = True
+    smart_drop_raw = _first(form, prefix + "smart_drop_percent")
+    if smart_drop_raw:
+        try:
+            smart_drop_val = int(smart_drop_raw)
+        except ValueError as exc:
+            raise ValueError(f"{_card_context(index, name, urls)}: akıllı düşüş yüzdesi 1 ile 90 arasında olmalı.") from exc
+        if not 1 <= smart_drop_val <= 90:
+            raise ValueError(f"{_card_context(index, name, urls)}: akıllı düşüş yüzdesi 1 ile 90 arasında olmalı.")
+        item["smart_drop_percent"] = smart_drop_val
+    if prefix + "smart_low_90d" in form:
+        item["smart_low_90d"] = True
     if minimum_price:
         min_int = _price_from_form(minimum_price, "Minimum fiyat")
         if min_int < 0 or min_int > target_int:

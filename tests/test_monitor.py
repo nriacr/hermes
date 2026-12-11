@@ -1404,6 +1404,79 @@ class PanelCommandTests(CycleTestCase):
         finally:
             hermes_monitor.close()
 
+    def test_clothing_stock_return_only_when_notify_on_stock_enabled(self):
+        from dataclasses import replace
+        from hermes.errors import OutOfStockHermesError
+        from hermes.providers.zara import ZaraProvider
+
+        url = "https://www.zara.com/tr/tr/ceket-p1.html"
+        url2 = "https://www.zara.com/tr/tr/ceket-p2.html"
+        rule_off = replace(watch("Ceket", url, target="500"), notify_on_stock=False)
+        rule_on = replace(watch("Ceket 2", url2, target="500"), notify_on_stock=True)
+        with patch.object(ZaraProvider, "read", side_effect=[OutOfStockHermesError("Yok", "Ceket", url), [OfferResult("Ceket", Decimal("1500"), url=url)]]):
+            self.run_cycle(config([rule_off]))
+            self.run_later(config([rule_off]), seconds=61)
+        self.assertEqual(self.titles_sent(), [])
+
+        with patch.object(ZaraProvider, "read", side_effect=[OutOfStockHermesError("Yok", "Ceket 2", url2), [OfferResult("Ceket 2", Decimal("1500"), url=url2)]]):
+            self.run_cycle(config([rule_on]))
+            self.run_later(config([rule_on]), seconds=61)
+        self.assertEqual(self.titles_sent(), ["Zara stok alarmı"])
+
+    def test_smart_drop_30d_and_90d_low_alerts_and_delivery_validation(self):
+        from dataclasses import replace
+        from hermes.history import History
+        from hermes.monitor.state import offer_key as make_offer_key
+
+        url = "https://www.trendyol.com/urun-p-123"
+        rule = replace(watch("Mont", url, target="500"), smart_drop_percent=15, smart_low_90d=True)
+        item_key = make_offer_key(rule, url, False)
+        history = History.at(self.data.files.database)
+        now = datetime.now(timezone.utc)
+        for day_offset, price in ((25, Decimal("1000")), (15, Decimal("1000")), (5, Decimal("950"))):
+            history.record_price(item_key, "trendyol", "Mont", price, checked_at=now - timedelta(days=day_offset))
+
+        with patch.object(TrendyolProvider, "read", return_value=[OfferResult("Mont", Decimal("800"), url=url)]):
+            self.run_cycle(config([rule]))
+        self.assertEqual(self.titles_sent(), ["Trendyol akıllı düşüş alarmı"])
+        body = self.notify.send.call_args.args[1]
+        self.assertIn("Son 30 gün ortalamasının", body)
+        self.assertIn("Son 90 günün en düşük fiyatı", body)
+
+        # Same price within 24h stays suppressed.
+        with patch.object(TrendyolProvider, "read", return_value=[OfferResult("Mont", Decimal("800"), url=url)]):
+            self.run_later(config([rule]))
+        self.assertEqual(self.notify.send.call_count, 1)
+
+    def test_extreme_drop_requires_double_verification(self):
+        url = "https://www.trendyol.com/urun-p-999"
+        rule = watch("Mont", url, target="5000")
+        # 1st read: 10.000 TL (no alert); 2nd read: 1.500 TL (%85 drop -> deferred); 3rd read: 9.800 TL (glitch cleared!)
+        with patch.object(TrendyolProvider, "read", side_effect=[
+            [OfferResult("Mont", Decimal("10000"), url=url)],
+            [OfferResult("Mont", Decimal("1500"), url=url)],
+            [OfferResult("Mont", Decimal("9800"), url=url)],
+        ]):
+            self.run_cycle(config([rule]))
+            state = self.run_later(config([rule]), seconds=61)
+            self.assertEqual(self.titles_sent(), [])
+            self.assertTrue(state[key(rule)].get("extreme_drop_recheck_at"))
+            self.assertEqual(self.published_rows()[0]["price"], "10.000 TL")
+            state = self.run_later(config([rule]), seconds=6)
+        self.assertEqual(self.titles_sent(), [])
+        self.assertNotIn("extreme_drop_recheck_at", state[key(rule)])
+        self.assertEqual(self.published_rows()[0]["price"], "9.800 TL")
+
+        # Real extreme drop confirmed on 2nd read: 9.800 -> 1.500 -> 1.500
+        with patch.object(TrendyolProvider, "read", side_effect=[
+            [OfferResult("Mont", Decimal("1500"), url=url)],
+            [OfferResult("Mont", Decimal("1500"), url=url)],
+        ]):
+            self.run_later(config([rule]), seconds=61)
+            self.assertEqual(self.titles_sent(), [])
+            self.run_later(config([rule]), seconds=6)
+        self.assertEqual(self.titles_sent(), ["Trendyol fiyat alarmı"])
+
 
 if __name__ == "__main__":
     unittest.main()

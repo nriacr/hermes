@@ -1,5 +1,12 @@
 # Değişiklik günlüğü
 
+## 4.47.0
+
+- Giyim mağazalarında stok geldi bildirimi: Zara, H&M, Trendyol, Network ve Beymen Club kartlarına isteğe bağlı "Stok geldi bildirimi" seçeneği eklendi; hem ürünün tamamen stoğa dönmesi hem de seçili renk/bedenlerin stoğa girmesi Pushover ile bildirilir.
+- Akıllı düşüş alarmı: Togg dışındaki tüm mağazalarda kart bazlı "Son 30 gün ortalamasının %X altı" ve "Son 90 günün yeni dibi" alarmları eklendi.
+- Togg yeni model desteği: Togg sağlayıcısı artık yalnızca T10X ile sınırlı kalmayıp `t10f` gibi yeni model bağlantılarını ve model adlarını otomatik tanır ve koleksiyon bazlı önbellekler.
+- Aşırı düşüşte çift doğrulama: Bir ürünün fiyatı tek okumada %70 veya daha fazla düşmüş görünürse sahte alarm ve geçmiş kirlenmesini önlemek için ilk okumada bekletilir, 5 saniye sonra 1 kez daha doğrulanır.
+
 ## 4.46.0
 
 - Telegram Bot kart yönetimi (`/list` ve `/kartlar`): Mevcut takip kartlarını sayfalı liste halinde görme, tek dokunuşla duraklatma/devam ettirme, sessize alma/sesi açma ve önerilen veya elle girilen yeni hedef fiyata güncelleme eklendi.

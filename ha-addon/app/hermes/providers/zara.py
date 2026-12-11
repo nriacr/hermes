@@ -363,7 +363,7 @@ def fetch_zara_page(session: requests.Session, url: str, timeout: int) -> reques
 class ZaraProvider(Provider):
     site = SITE_ZARA
 
-    card_options = ("size",)
+    card_options = ("size", "notify_on_stock")
 
     def inspect(self, url, ctx):
         html = read_site_html(fetch_zara_page(ctx.session, url, ctx.timeout), "Zara", is_interstitial)

@@ -14,10 +14,21 @@ from dataclasses import dataclass, field, asdict
 
 from ..cart import CartQueue
 from ..errors import HermesError, EmptySearchResultsHermesError, OutOfStockHermesError, error_status
+from ..history import read_prices
 from ..logging_utils import log
 from ..models import OfferResult, PriceSummaryRow, WatchRule
+from ..pricestats import MIN_HISTORY_DAYS, window_stats
 from ..providers.base import Provider, WatchRead, excluded_term_in_title
-from ..utils import SystemLoad, canonical_tracking_url, format_tl, local_now, parse_iso_datetime, site_label, utc_now
+from ..utils import (
+    SystemLoad,
+    canonical_tracking_url,
+    format_tl,
+    local_now,
+    normalize_offer_text,
+    parse_iso_datetime,
+    site_label,
+    utc_now,
+)
 from ..constants import PRIORITY_LABELS
 from . import alerts, scheduling, state as state_ops, summary
 from .state import offer_key as make_offer_key, watch_key as make_watch_key
@@ -30,6 +41,9 @@ NO_RESULTS_RECHECK_SECONDS = 5 * 60
 # While nothing but its timestamps changed, the whole state is committed at most this often.
 STATE_SNAPSHOT_EVERY_SECONDS = 60
 TIMESTAMP_FIELDS = ("last_price_checked_at", "last_checked_at")
+EXTREME_DROP_RATIO = Decimal("0.30")
+EXTREME_DROP_CONFIRM_WINDOW_SECONDS = 15 * 60
+EXTREME_DROP_RECHECK_DELAY_SECONDS = 5
 
 
 def _without_times(entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -56,6 +70,8 @@ class RecordedOffers:
     search_group: str = ""
     search_group_label: str = ""
     offer_keys: List[str] = field(default_factory=list)
+    needs_extreme_recheck: bool = False
+    alerted_offer_keys: set = field(default_factory=set)
 
 
 class ResultRecorder:
@@ -124,13 +140,45 @@ class ResultRecorder:
 
     def _stock_return(self, provider: Provider, watch: WatchRule, entry: Dict[str, Any], seller: str, offers):
         """Notify once when a product that was out of stock is available again."""
-        if not (provider.notifies_stock_return and entry.get("last_out_of_stock_at")):
+        if not (provider.notifies_stock(watch) and entry.get("last_out_of_stock_at")):
             return offers, entry, False
         offers = list(offers)
         if not offers:
             return offers, entry, False
 
         return offers, entry, True
+
+    def _smart_drop_reason(self, provider: Provider, watch: WatchRule, item_key: str,
+                           offer_entry: Dict[str, Any], offer: OfferResult) -> str:
+        """Return Turkish alert reason when a non-target-hit price triggers 30d/90d smart drop."""
+        if not provider.allows_smart_alerts or not (watch.smart_drop_percent or watch.smart_low_90d):
+            return ""
+        if offer.price <= watch.target_price or state_ops.is_absurd_price(offer_entry, offer.price, watch.target_price):
+            return ""
+        if not state_ops.should_smart_alert(offer_entry, offer.price, offer.is_warehouse):
+            return ""
+        raw_points = read_prices(self.files.database, item_key)
+        if not raw_points:
+            return ""
+        points = [(dt, float(price)) for dt, price in raw_points]
+        now = local_now()
+        reasons: List[str] = []
+        if watch.smart_drop_percent:
+            stats30 = window_stats(points, now, days=30)
+            if stats30 is not None and stats30.days >= MIN_HISTORY_DAYS and stats30.average > 0:
+                avg_dec = Decimal(str(stats30.average))
+                threshold = avg_dec * Decimal(100 - watch.smart_drop_percent) / Decimal(100)
+                if offer.price <= threshold:
+                    pct = round((1.0 - float(offer.price) / stats30.average) * 100, 1)
+                    pct_text = str(pct).replace(".", ",")
+                    reasons.append(f"Son 30 gün ortalamasının %{pct_text} altında (ort. {format_tl(avg_dec, with_currency=True)})")
+        if watch.smart_low_90d:
+            stats90 = window_stats(points, now, days=90)
+            if stats90 is not None and stats90.days >= MIN_HISTORY_DAYS and stats90.low > 0:
+                low_dec = Decimal(str(stats90.low))
+                if offer.price < low_dec:
+                    reasons.append(f"Son 90 günün en düşük fiyatı (önceki dip: {format_tl(low_dec, with_currency=True)})")
+        return " · ".join(reasons)
 
 
     def _record_offers(self, run: "CycleRun", provider: Provider, watch: WatchRule, entry: Dict[str, Any],
@@ -175,8 +223,55 @@ class ResultRecorder:
                     is_warehouse=offer.is_warehouse, tracking_id=watch.tracking_id, priority=watch.priority,
                     price_checked_at=price_checked_at,
                 )])
-                wants_alert = not replayed and not stock_return_sent and state_ops.should_alert(
+                wants_target_alert = not replayed and not stock_return_sent and state_ops.should_alert(
                     offer_entry, offer.price, watch.target_price, offer.is_warehouse)
+                smart_reason = "" if (replayed or stock_return_sent or wants_target_alert) else self._smart_drop_reason(
+                    provider, watch, item_key, offer_entry, offer)
+                wants_alert = wants_target_alert or bool(smart_reason)
+                prev_price = state_ops.state_decimal(offer_entry.get("last_price"))
+                is_extreme = (
+                    wants_alert
+                    and prev_price is not None
+                    and prev_price > 0
+                    and offer.price <= prev_price * EXTREME_DROP_RATIO
+                )
+                if is_extreme:
+                    cand = offer_entry.get("extreme_drop_candidate")
+                    cand_at = parse_iso_datetime(cand.get("at")) if isinstance(cand, dict) else None
+                    cand_price = state_ops.state_decimal(cand.get("price")) if isinstance(cand, dict) else None
+                    fresh_candidate = bool(
+                        cand_at
+                        and cand_price
+                        and cand_price > 0
+                        and 0 <= (datetime.now(timezone.utc) - cand_at).total_seconds() <= EXTREME_DROP_CONFIRM_WINDOW_SECONDS
+                    )
+                    if not fresh_candidate:
+                        drop_pct = round((1 - float(offer.price / prev_price)) * 100)
+                        log(f"Aşırı fiyat düşüşü doğrulama bekliyor (%{drop_pct}): {seller} | {display_name} | "
+                            f"önceki={format_tl(prev_price, with_currency=True)} → "
+                            f"okunan={format_tl(offer.price, with_currency=True)} | 1 kez daha kontrol edilecek.")
+                        recorded.needs_extreme_recheck = True
+                        pending_entry = dict(offer_entry)
+                        pending_entry["extreme_drop_candidate"] = {"price": str(offer.price), "at": utc_now()}
+                        state[item_key] = pending_entry
+                        self.notifier.db.transaction([
+                            ("INSERT OR REPLACE INTO snapshots VALUES (?,?)",
+                             ("state.json", json.dumps(state, ensure_ascii=False))),
+                        ])
+                        self.save_state(state, committed=True)
+                        # Keep the last verified price on the summary table until confirmation.
+                        self._begin_rows(run, key)
+                        self._add_rows(run, key, [PriceSummaryRow(
+                            seller=seller, product_title=display_name, product_url=matched_url, price=prev_price,
+                            target_price=watch.target_price, min_price=min_price, max_price=max_price,
+                            search_group=recorded.search_group, search_group_label=recorded.search_group_label,
+                            is_warehouse=offer.is_warehouse, tracking_id=watch.tracking_id, priority=watch.priority,
+                            price_checked_at=str(offer_entry.get("last_price_checked_at") or price_checked_at),
+                        )])
+                        continue
+                    log(f"Aşırı fiyat düşüşü doğrulandı: {seller} | {display_name} | "
+                        f"önceki={format_tl(prev_price, with_currency=True)} → "
+                        f"doğrulanan={format_tl(offer.price, with_currency=True)}")
             if replayed:
                 with self._lock:
                     state[item_key] = {**offer_entry, "last_price_checked_at": price_checked_at, "last_error": None,
@@ -193,13 +288,26 @@ class ResultRecorder:
 
             alert_queued = wants_alert
             seller_note = f" ({offer.seller})" if offer.seller and (provider.alert_shows_seller or offer.is_warehouse) else ""
-            message = (f"Site: {seller}\n{display_name}\n"
-                       f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
-                       f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)}")
-            title = f"{seller} Depo fırsatı" if offer.is_warehouse else f"{seller} fiyat alarmı"
+            if smart_reason:
+                title = f"{seller} Depo akıllı düşüş" if offer.is_warehouse else f"{seller} akıllı düşüş alarmı"
+                message = (f"Site: {seller}\n{display_name}\n"
+                           f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
+                           f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)}\n"
+                           f"Akıllı alarm: {smart_reason}")
+            else:
+                message = (f"Site: {seller}\n{display_name}\n"
+                           f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
+                           f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)}")
+                title = f"{seller} Depo fırsatı" if offer.is_warehouse else f"{seller} fiyat alarmı"
             with self._lock:
                 updated = state_ops.updated_offer_entry(state.get(item_key, offer_entry), offer.price, watch.target_price,
                                                         False, context)
+                if not is_extreme and isinstance(offer_entry.get("extreme_drop_candidate"), dict):
+                    cand_price = state_ops.state_decimal(offer_entry["extreme_drop_candidate"].get("price"))
+                    log(f"Aşırı fiyat düşüşü doğrulanmadı (geçici sapma engellendi): {seller} | {display_name} | "
+                        f"aday={format_tl(cand_price, with_currency=True) if cand_price else '?'} → "
+                        f"güncel={format_tl(offer.price, with_currency=True)}")
+                updated.pop("extreme_drop_candidate", None)
                 updated.update({
                     "title": display_name, "url": matched_url, "configured_url": watch.url, "watch_name": watch.name,
                     "tracking_id": watch.tracking_id, "size": watch.size, "site": watch.site,
@@ -211,10 +319,11 @@ class ResultRecorder:
                 })
                 if alert_queued:
                     updated["pending_alert_price"] = str(offer.price)
+                    recorded.alerted_offer_keys.add(item_key)
                 state[item_key] = updated
                 # The cart job commits with its notification, so it exists only when an alert is queued;
                 # its own worker starts at once, in parallel with the Pushover delivery.
-                if alert_queued and provider.adds_deals_to_cart:
+                if alert_queued and not smart_reason and provider.adds_deals_to_cart:
                     cart_payload = provider.cart_payload(watch, offer, matched_url)
                     if cart_payload:
                         cart_payload['appearance'] = offer_entry.get('last_missing_at', '')
@@ -230,6 +339,7 @@ class ResultRecorder:
                         payload = {"title": title, "message": message, "url": matched_url,
                                    "offer_key": item_key, "price": str(offer.price), "target": str(watch.target_price),
                                    "generation": state.get("_meta", {}).get("notification_generation"),
+                                   **({"smart_drop": True} if smart_reason else {}),
                                    **({"quiet": True} if watch.silent else {}),
                                    "opportunity": json.loads(json.dumps([asdict(watch), asdict(offer), display_name, matched_url], default=str))}
                         self.notifier.enqueue(payload, identity, state, price_statements)
@@ -298,7 +408,15 @@ class ResultRecorder:
                 stale.pop("pending_alert_price", None)
         base = dict(recorded.entry)
         returned_at = base.pop("last_out_of_stock_at", None)
+        prev_unavailable = list(base.get("unavailable_variants") or [])
+        prev_unavail_at = str(base.get("unavailable_checked_at") or "")
         base.pop("amazon_variant_catalog", None)
+        if recorded.needs_extreme_recheck:
+            base["extreme_drop_recheck_at"] = (
+                datetime.now(timezone.utc) + timedelta(seconds=EXTREME_DROP_RECHECK_DELAY_SECONDS)
+            ).isoformat()
+        else:
+            base.pop("extreme_drop_recheck_at", None)
         run.state[key] = {
             **base,
             **self._watch_fields(watch),
@@ -314,7 +432,7 @@ class ResultRecorder:
             "unavailable_checked_at": utc_now(),
         }
         stale_ids = summary.cached_offer_ids(watch, key, {**run.state, key: recorded.entry}, seller)
-        if returned_at and provider.notifies_stock_return and recorded.offer_keys:
+        if returned_at and provider.notifies_stock(watch) and recorded.offer_keys:
             available = [run.state[item] for item in recorded.offer_keys]
             lowest = min(available, key=lambda item: Decimal(item["last_price"]))
             offer_key = next(item for item in recorded.offer_keys if run.state[item] is lowest)
@@ -325,6 +443,27 @@ class ResultRecorder:
                 **({"quiet": True} if watch.silent else {}),
                 "generation": run.state.get("_meta", {}).get("notification_generation")},
                 hashlib.sha256(f"stock:{key}:{returned_at}".encode()).hexdigest(), run.state)
+        elif not returned_at and provider.notifies_stock(watch) and prev_unavailable and recorded.offer_keys:
+            unavail_urls = {canonical_tracking_url(str(u.get("product_url") or "")) for u in prev_unavailable if isinstance(u, dict) and u.get("product_url")}
+            unavail_titles = {normalize_offer_text(str(u.get("product_title") or "")) for u in prev_unavailable if isinstance(u, dict) and u.get("product_title")}
+            returned_keys = [
+                item_key for item_key in recorded.offer_keys
+                if item_key not in recorded.alerted_offer_keys
+                and (
+                    canonical_tracking_url(str(run.state[item_key].get("url") or "")) in unavail_urls
+                    or normalize_offer_text(str(run.state[item_key].get("title") or "")) in unavail_titles
+                )
+            ]
+            if returned_keys:
+                lowest_key = min(returned_keys, key=lambda item_key: Decimal(run.state[item_key]["last_price"]))
+                lowest = run.state[lowest_key]
+                self.notifier.enqueue({"title": f"{seller} stok alarmı",
+                    "message": f"Site: {seller}\n{lowest['title']}\nStok yeniden geldi.\nGüncel fiyat: {format_tl(Decimal(lowest['last_price']), with_currency=True)}",
+                    "url": lowest["url"], "offer_key": lowest_key, "price": lowest["last_price"],
+                    "target": str(watch.target_price), "stock_return": True,
+                    **({"quiet": True} if watch.silent else {}),
+                    "generation": run.state.get("_meta", {}).get("notification_generation")},
+                    hashlib.sha256(f"stock-var:{key}:{lowest_key}:{prev_unavail_at}".encode()).hexdigest(), run.state)
         self._add_rows(run, key, (), summary.cached_stock_rows(watch, run.state[key], seller))
         self._publish_completed(run, watch, stale_ids)
         if not provider.backs_off_on_protection:
@@ -354,6 +493,7 @@ class ResultRecorder:
             {"product_title": stock_title, "product_url": exc.product_url or watch.url, "reason": str(exc)}
         ]
         failed = state_ops.reset_alert_after_missing(dict(entry), seller, stock_title)
+        failed.pop("extreme_drop_recheck_at", None)
         failed.update({
             **self._watch_fields(watch),
             "offer_keys": [],
@@ -405,6 +545,7 @@ class ResultRecorder:
         if reportable_search_error:
             run.search_failures.append({"page": watch.name, "failed_links": 1})
         failed = dict(entry)
+        failed.pop("extreme_drop_recheck_at", None)
         if alerts.missing_price_resets_alert(exc):
             failed = state_ops.reset_alert_after_missing(failed, seller, watch.name or watch.url)
         if reportable_search_error and alerts.search_error_notification_due(failed):

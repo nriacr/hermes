@@ -1,5 +1,5 @@
 name: Hermes
-version: "4.46.0"
+version: "4.47.0"
 slug: hermes
 description: Takip edilen linkleri ve Telegram fırsat kanallarını Pushover bildirimiyle izler.
 url: https://github.com/nriacr/hermes
@@ -105,3 +105,6 @@ schema:
       active: "bool?"
       silent: "bool?"
       test_mode: "bool?"
+      notify_on_stock: "bool?"
+      smart_drop_percent: "int(1,90)?"
+      smart_low_90d: "bool?"
