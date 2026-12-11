@@ -20,7 +20,7 @@ from .errors import HermesError
 from .logging_utils import log, configure_secrets
 from .models import HermesConfig, TelegramConfig, WatchRule
 from .storage import load_json
-from .utils import detect_site_from_url, normalize_item_key, parse_bool, parse_decimal, watch_name_required_for_url
+from .utils import detect_site_from_url, local_now, normalize_item_key, parse_bool, parse_decimal, watch_name_required_for_url
 
 WATCH_URL_FIELDS = ("url_1", "url_2", "url_3", "url_4", "url_5")
 
@@ -51,6 +51,9 @@ OPTION_DEFAULTS: Dict[str, Any] = {
     "telegram_enabled": False,
     "telegram_saved_messages_enabled": True,
     "telegram_bot_token": "",
+    "quiet_hours_enabled": False,
+    "quiet_hours_start": "00:00",
+    "quiet_hours_end": "08:00",
     "api_id": "",
     "api_hash": "",
     "phone_number": "",
@@ -232,6 +235,16 @@ def _prepare_watch(item):
     smart_drop_percent = _optional_int(item.get("smart_drop_percent"), "smart_drop_percent")
     if smart_drop_percent is not None and not (1 <= smart_drop_percent <= 90):
         raise HermesError(f"Takip edilen ({context_name}) için akıllı düşüş yüzdesi 1 ile 90 arasında olmalı.")
+    near_target_percent = _optional_int(item.get("near_target_percent"), "near_target_percent")
+    if near_target_percent is not None and not (1 <= near_target_percent <= 20):
+        raise HermesError(f"Takip edilen ({context_name}) için hedefe yakın yüzdesi 1 ile 20 arasında olmalı.")
+    archived = parse_bool(item.get("archived"), default=False)
+    purchased_price = _optional_price(item, "purchased_price")
+    return_guard_until = str(item.get("return_guard_until") or "").strip()
+    if archived:
+        today_iso = local_now().date().isoformat()
+        if not (purchased_price is not None and purchased_price > 0 and return_guard_until >= today_iso):
+            return []
     smart_low_90d = parse_bool(item.get("smart_low_90d"), default=False)
     notify_on_stock = parse_bool(item.get("notify_on_stock"), default=False)
     # A card may contain several links, but all of them belong to the same
@@ -259,6 +272,10 @@ def _prepare_watch(item):
                 notify_on_stock=notify_on_stock,
                 smart_drop_percent=smart_drop_percent if site != SITE_TOGG else None,
                 smart_low_90d=smart_low_90d and site != SITE_TOGG,
+                near_target_percent=near_target_percent if site != SITE_TOGG else None,
+                archived=archived,
+                purchased_price=purchased_price,
+                return_guard_until=return_guard_until,
                 check_now_token=str(item.get("check_now_token") or "").strip(),
                 max_items_to_scan=SEARCH_RESULT_LIMIT,
                 active=True,
@@ -340,4 +357,7 @@ def load_config(payload: Optional[Dict[str, Any]] = None, *, tolerant=False) -> 
         watches=watches,
         telegram=telegram,
         config_errors=config_errors,
+        quiet_hours_enabled=parse_bool(payload.get("quiet_hours_enabled"), default=False),
+        quiet_hours_start=str(payload.get("quiet_hours_start") or "00:00").strip() or "00:00",
+        quiet_hours_end=str(payload.get("quiet_hours_end") or "08:00").strip() or "08:00",
     )

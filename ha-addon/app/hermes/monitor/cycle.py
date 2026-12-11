@@ -347,17 +347,24 @@ class Monitor:
             if watch_data.get("minimum_price") is not None:
                 watch_data["minimum_price"] = Decimal(watch_data["minimum_price"])
             offer_data["price"] = Decimal(offer_data["price"])
-            self.on_opportunity(WatchRule(**watch_data), OfferResult(**offer_data), title, url)
+            alarm_turu = (
+                "stok" if payload.get("stock_return")
+                else "akilli_dusus" if payload.get("smart_drop")
+                else "iade_koruma" if payload.get("return_guard")
+                else "hedefe_yakin" if payload.get("near_target")
+                else "hedef"
+            )
+            self.on_opportunity(WatchRule(**watch_data), OfferResult(**offer_data), title, url, alarm_turu=alarm_turu)
 
     def on_cycle_published(self, run: "CycleRun", rows: List[PriceSummaryRow], cycle_seconds: float, scan_seconds: float) -> None:
         """Mirror the finished cycle as Home Assistant sensors."""
         if self.home_assistant is not None and self.home_assistant.enabled:
             self.home_assistant.publish_cycle(rows, len(run.stock_rows), run.state, cycle_seconds, scan_seconds)
 
-    def on_opportunity(self, watch: WatchRule, offer: OfferResult, display_name: str, url: str) -> None:
+    def on_opportunity(self, watch: WatchRule, offer: OfferResult, display_name: str, url: str, alarm_turu: str = "hedef") -> None:
         """Fire a Home Assistant event for a delivered opportunity notification."""
         if self.home_assistant is not None and self.home_assistant.enabled:
-            self.home_assistant.publish_opportunity(watch, offer, display_name, url)
+            self.home_assistant.publish_opportunity(watch, offer, display_name, url, alarm_turu=alarm_turu)
 
     def _measure_request(self, site, method, kind, outcome, duration_ms):
         self.diagnostics.progress[site] = time.monotonic()

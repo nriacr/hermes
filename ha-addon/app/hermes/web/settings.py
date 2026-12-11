@@ -6,6 +6,8 @@ import threading
 import time
 import uuid
 import urllib.parse
+from datetime import timedelta
+from decimal import Decimal
 from html import escape
 from typing import Any, Dict, List, Optional
 
@@ -29,13 +31,14 @@ from ..utils import (
     canonical_tracking_url,
     detect_site_from_url,
     format_tl,
+    local_now,
     parse_bool,
     parse_decimal,
     site_label,
     utc_now,
     watch_name_required_for_url,
 )
-from .dashboard import priority_dot
+from .dashboard import parse_turkish_money, priority_dot
 from .pages import link, render_notice, render_page, render_tool_actions, confirm_script_tag
 
 OTHER_SITE = "Diğer"
@@ -333,9 +336,46 @@ def _priority_field(prefix, item, is_new, site="") -> str:
     )
 
 
-def _common_fields(prefix, item, is_new, site="") -> str:
+def stored_watch_prices() -> Dict[str, Decimal]:
+    """Latest known lowest price per card id (and URL) from the published summary."""
+    prices: Dict[str, Decimal] = {}
+    try:
+        summary = load_json(SUMMARY_PATH, {})
+    except (RuntimeError, sqlite3.Error):
+        return prices
+    for row in summary.get("rows", []) if isinstance(summary, dict) else []:
+        if not isinstance(row, dict):
+            continue
+        price = parse_turkish_money(row.get("price"))
+        if price is None or price <= 0:
+            continue
+        tid = str(row.get("tracking_id") or "").strip()
+        if tid and (tid not in prices or price < prices[tid]):
+            prices[tid] = price
+        for key in _url_keys(row.get("product_url")):
+            if key not in prices or price < prices[key]:
+                prices[key] = price
+    return prices
+
+
+def _card_current_price(item: Dict[str, Any], known_prices: Dict[str, Decimal]) -> Optional[Decimal]:
+    tid = str(item.get("id") or "").strip()
+    if tid and tid in known_prices:
+        return known_prices[tid]
+    found = [known_prices[key] for url in watch_urls(item) for key in _url_keys(url) if key in known_prices]
+    return min(found) if found else None
+
+
+def _pct_buttons_html(base_price: Optional[Decimal] = None) -> str:
+    base_attr = f" data-base-price='{int(base_price)}'" if base_price and base_price > 0 else ""
+    buttons = "".join(f"<button type='button' class='pct-btn' data-target-pct='{pct}'>-%{pct}</button>" for pct in (5, 10, 15, 25))
+    return f"<div class='pct-row' data-pct-row{base_attr}{' hidden' if not base_attr else ''}>{buttons}</div>"
+
+
+def _common_fields(prefix, item, is_new, site="", current_price: Optional[Decimal] = None) -> str:
     return (
         f"{_field(prefix, 'target_price', 'Hedef fiyat', _price_input_value(item.get('target_price', ''))).replace('<label>', "<label class='target-price'>", 1)}"
+        f"{_pct_buttons_html(current_price)}"
         f"{_priority_field(prefix, item, is_new, site)}"
     )
 
@@ -345,7 +385,7 @@ def _hidden_identity(prefix, item) -> str:
             f"<input type='hidden' name='{escape(prefix + 'delete', quote=True)}' value='0' data-delete-flag>")
 
 
-def watch_form(item: Dict[str, Any], index: int, known_titles=None, steps=None) -> str:
+def watch_form(item: Dict[str, Any], index: int, known_titles=None, steps=None, known_prices=None) -> str:
     """A saved card: its links, the common fields and only its site's own fields."""
     prefix = f"watches_{index}_"
     display_name = watch_display_name(item, index, known_titles or {})
@@ -356,34 +396,66 @@ def watch_form(item: Dict[str, Any], index: int, known_titles=None, steps=None) 
     step = (steps or {}).get(str(item.get("id") or ""), {})
     if step.get("base") == _card_priority(item, False) and step.get("step") != step.get("base"):
         item = {**item, "_test_step": step.get("step")}
-    site_fields, site_flags = _site_options(prefix, item, _watch_site(item), search)
+    site = _watch_site(item)
+    site_fields, site_flags = _site_options(prefix, item, site, search)
+    current_price = _card_current_price(item, known_prices or {})
     # The card's name is its own field on search pages and for a site that watches a named model.
-    named = search or "model" in SITE_OPTIONS.get(_watch_site(item), ())
+    named = search or "model" in SITE_OPTIONS.get(site, ())
     name = "" if named else (f"<input type='hidden' name='{escape(prefix + 'name', quote=True)}' "
                               f"value='{escape(str(item.get('name') or ''), quote=True)}'>")
     if item.get("include_variations") and not item.get("variant_filter"):
         # Cards saved before variant choices read the whole family; saving keeps that.
         name += f"<input type='hidden' name='{escape(prefix + 'include_variations', quote=True)}' value='1'>"
+    near_field = (
+        f"<label>Hedefe yakın ön uyarı (%)<input type='number' inputmode='numeric' min='1' max='20' step='1' "
+        f"placeholder='Kapalı' name='{escape(prefix + 'near_target_percent', quote=True)}' "
+        f"value='{escape(str(item.get('near_target_percent') or ''), quote=True)}'></label>"
+    )
+    archived = parse_bool(item.get("archived"), default=False)
+    purchased = _price_input_value(item.get("purchased_price", ""))
+    guard_until = str(item.get("return_guard_until") or "").strip()
+    archive_box = (
+        "<div class='archive-panel' data-archive-panel>"
+        + _checkbox(prefix, "archived", "Satın aldım / Arşivle", archived)
+        + f"<label>Aldığım fiyat (TL)<input type='text' inputmode='numeric' name='{escape(prefix + 'purchased_price', quote=True)}' value='{escape(purchased, quote=True)}'></label>"
+        + _checkbox(prefix, "return_guard_14d", "14 gün iade koruması", bool(guard_until))
+        + (f"<input type='hidden' name='{escape(prefix + 'return_guard_until', quote=True)}' value='{escape(guard_until, quote=True)}'>" if guard_until else "")
+        + "</div>"
+    )
+    card_id = str(item.get("id") or "").strip()
+    active = parse_bool(item.get("active"), default=True)
+    silent = parse_bool(item.get("silent"), default=False)
+    status = "archive" if archived else ("passive" if not active else ("silent" if silent else "active"))
+    target_text = _price_input_value(item.get("target_price", ""))
+    if current_price is not None and target_text:
+        price_pill = f"<span class='watch-price-pill'><b>{escape(format_tl(current_price))}</b> → {escape(target_text)} TL</span>"
+    elif target_text:
+        price_pill = f"<span class='watch-price-pill'>Hedef {escape(target_text)} TL</span>"
+    else:
+        price_pill = ""
     inner = (
         _hidden_identity(prefix, item) + name
         + f"<div class='watch-links'>{links}</div>"
-        + f"<div class='watch-fields'>{_common_fields(prefix, item, False, _watch_site(item))}{site_fields}</div>"
-        + _edit_variants(item, _watch_site(item), search)
+        + f"<div class='watch-fields'>{_common_fields(prefix, item, False, site, current_price=current_price)}{site_fields}{near_field}</div>"
+        + _edit_variants(item, site, search)
         + (f"<div class='watch-site-options'>{site_flags}</div>" if site_flags else "")
+        + archive_box
         + "<div class='watch-actions'>"
         + (
-            f"<button class='button secondary' type='button' data-check-card-now='{escape(str(item.get('id') or ''), quote=True)}'"
-            f"{' disabled' if not parse_bool(item.get('active', True), default=True) else ''}>Şimdi kontrol et</button>"
+            f"<button class='button secondary' type='button' data-check-card-now='{escape(card_id, quote=True)}'"
+            f"{' disabled' if not active else ''}>Şimdi kontrol et</button>"
             "<span class='check-now-status' data-check-now-status></span>"
-            if str(item.get("id") or "").strip() else ""
+            if card_id else ""
         )
         + "<button class='button danger' type='button' data-delete-watch>Sil</button></div>"
     )
-    return (f"<details data-watch-card data-watch-search='{escape(display_name, quote=True)}'><summary>"
+    id_attr = f" id='card-{escape(card_id, quote=True)}'" if card_id else ""
+    return (f"<details data-watch-card{id_attr} data-card-status='{status}' data-watch-search='{escape(display_name, quote=True)}'><summary>"
             "<span class='drag-handle' data-drag-handle title='Sürükleyerek sırala' aria-hidden='true'></span>"
             "<input type='checkbox' class='bulk-pick' data-bulk-pick aria-label='Toplu işlem için seç'>"
             f"{priority_dot(_card_priority(item, False))}<span class='watch-title'>{escape(display_name)}</span>"
-            + (_sound_toggle(prefix, item.get("silent", False)) if "silent" in SITE_OPTIONS.get(_watch_site(item), ()) else "")
+            + price_pill
+            + (_sound_toggle(prefix, silent) if "silent" in SITE_OPTIONS.get(site, ()) else "")
             + f"{_active_switch(prefix, item.get('active', True))}</summary><div class='form-grid'>{inner}</div></details>")
 
 
@@ -485,7 +557,18 @@ def _timing_section(options: Dict[str, Any]) -> str:
         f"value='{escape(str(options.get(key, '')), quote=True)}' required></label>"
         for key, label, lowest, highest in TIMING_FIELDS
     )
-    return f"<section class='settings-section timing-settings'><h2>Zamanlama</h2><div class='form-grid'>{fields}</div></section>"
+    quiet_on = parse_bool(options.get("quiet_hours_enabled"), default=False)
+    quiet_html = (
+        "<div class='night-mode' data-night-mode style='grid-column:1/-1'>"
+        + _checkbox("", "quiet_hours_enabled", "Genel gece sessizliği (tarama sürer, Pushover sessiz)", quiet_on)
+        .replace("<input ", "<input data-night-toggle ", 1)
+        + f"<div class='night-times' data-night-times{'' if quiet_on else ' hidden'}>"
+        + _time_field("", "quiet_hours_start", "Başlangıç", options.get("quiet_hours_start") or "00:00")
+        + _time_field("", "quiet_hours_end", "Bitiş", options.get("quiet_hours_end") or "08:00")
+        + "</div></div>"
+    )
+    return ("<section class='settings-section timing-settings'><h2>Zamanlama</h2>"
+            f"<details><summary>Zamanlama ve gece sessizliği</summary><div class='form-grid'>{fields}{quiet_html}</div></details></section>")
 
 
 def _update_timing_options(options: Dict[str, Any], form) -> None:
@@ -507,6 +590,16 @@ def _update_timing_options(options: Dict[str, Any], form) -> None:
     if low is not None and high is not None and int(low) > int(high):
         raise ValueError("Bekleme süresi min, bekleme süresi maks değerinden büyük olamaz.")
     options.update(values)
+    if any(key in form for key in ("interval_seconds", "quiet_hours_enabled", "quiet_hours_start", "quiet_hours_end")):
+        quiet_on = "quiet_hours_enabled" in form
+        options["quiet_hours_enabled"] = quiet_on
+        if quiet_on:
+            q_start = _first(form, "quiet_hours_start") or "00:00"
+            q_end = _first(form, "quiet_hours_end") or "08:00"
+            if not TIME_PATTERN.fullmatch(q_start) or not TIME_PATTERN.fullmatch(q_end) or q_start == q_end:
+                raise ValueError("Genel gece sessizliği saatleri geçersiz.")
+            options["quiet_hours_start"] = q_start
+            options["quiet_hours_end"] = q_end
 
 
 HTTP_WARNING = "HTTP (şifresiz bağlantı)"
@@ -530,10 +623,10 @@ def bulk_toolbar() -> str:
     )
 
 
-def _site_groups(watches, known_titles, steps=None) -> str:
+def _site_groups(watches, known_titles, steps=None, known_prices=None) -> str:
     return "".join(
         f"<details class='site-group' data-site-group><summary>{escape(label)}<span class='site-count'>{len(cards)}</span></summary>"
-        f"<div class='site-cards'>{''.join(watch_form(item, index, known_titles, steps) for index, item in cards)}</div></details>"
+        f"<div class='site-cards'>{''.join(watch_form(item, index, known_titles, steps, known_prices) for index, item in cards)}</div></details>"
         for label, cards in sites_in_order(watches)
     )
 
@@ -542,6 +635,7 @@ def render_settings_page(base: str, params: Dict[str, List[str]], *, lock_button
                          open_http: bool = False) -> bytes:
     options = read_options()
     known_titles = stored_watch_titles()
+    known_prices = stored_watch_prices()
     watches = _as_list(options.get("takip_edilenler"))
     new_index = len(watches)
     notice = render_notice(params.get("saved", [""])[0], params.get("msg", [""])[0])
@@ -557,7 +651,14 @@ def render_settings_page(base: str, params: Dict[str, List[str]], *, lock_button
         f"{new_watch_form(new_index, link(base, 'settings/check'))}<div class='queued-watches' data-queued-list></div></section>"
         "<section class='settings-section'><h2>Takip edilenler</h2>"
         "<input id='watch-search' type='search' placeholder='Ara' aria-label='Takip edilenlerde ara' autocomplete='off'>"
-        f"{_site_groups(watches, known_titles, test_steps())}</section>"
+        "<div class='status-filter' data-status-filter>"
+        "<button type='button' data-status='all' aria-pressed='true'>Tümü</button>"
+        "<button type='button' data-status='active' aria-pressed='false'>Aktif</button>"
+        "<button type='button' data-status='passive' aria-pressed='false'>Pasif</button>"
+        "<button type='button' data-status='silent' aria-pressed='false'>Sessiz</button>"
+        "<button type='button' data-status='archive' aria-pressed='false'>Arşiv</button>"
+        "</div>"
+        f"{_site_groups(watches, known_titles, test_steps(), known_prices)}</section>"
         + bulk_toolbar()
         + _telegram_section(options)
         + _timing_section(options)
@@ -671,6 +772,23 @@ def build_watch(form: Dict[str, List[str]], index: int) -> Optional[Dict[str, An
         item["smart_drop_percent"] = smart_drop_val
     if prefix + "smart_low_90d" in form:
         item["smart_low_90d"] = True
+    near_raw = _first(form, prefix + "near_target_percent")
+    if near_raw:
+        try:
+            near_val = int(near_raw)
+        except ValueError as exc:
+            raise ValueError(f"{_card_context(index, name, urls)}: hedefe yakın yüzdesi 1 ile 20 arasında olmalı.") from exc
+        if not 1 <= near_val <= 20:
+            raise ValueError(f"{_card_context(index, name, urls)}: hedefe yakın yüzdesi 1 ile 20 arasında olmalı.")
+        item["near_target_percent"] = near_val
+    if prefix + "archived" in form:
+        item["archived"] = True
+        purchased_raw = _first(form, prefix + "purchased_price")
+        if purchased_raw:
+            item["purchased_price"] = _price_from_form(purchased_raw, "Aldığım fiyat")
+        if prefix + "return_guard_14d" in form:
+            guard_until = _first(form, prefix + "return_guard_until")
+            item["return_guard_until"] = guard_until or (local_now().date() + timedelta(days=14)).isoformat()
     if minimum_price:
         min_int = _price_from_form(minimum_price, "Minimum fiyat")
         if min_int < 0 or min_int > target_int:
@@ -862,8 +980,9 @@ def _add_watch(options, form, existing_watches):
 def _card_backup_section(base: str) -> str:
     return (
         "<section class='settings-section card-backup'><h2>Kart listesi yedeği</h2>"
-        "<p class='backup-note'>Yalnızca takip kartlarını indirir; şifre, PIN ve Telegram anahtarları dosyaya konmaz.</p>"
-        "<div class='backup-row'>"
+        "<details><summary>Kart yedekleme ve geri yükleme</summary><div class='form-grid'>"
+        "<p class='backup-note' style='grid-column:1/-1'>Yalnızca takip kartlarını indirir; şifre, PIN ve Telegram anahtarları dosyaya konmaz.</p>"
+        "<div class='backup-row' style='grid-column:1/-1'>"
         f"<a class='button secondary' href='{escape(link(base, 'settings/export-cards'), quote=True)}' download>Kart listesini indir (JSON)</a>"
         f"<form class='card-import-form' method='post' action='{escape(link(base, 'settings/import-cards'), quote=True)}' data-import-form>"
         "<input type='file' accept='.json,application/json' data-import-file aria-label='Kart yedek dosyası'>"
@@ -873,7 +992,7 @@ def _card_backup_section(base: str) -> str:
         "</select>"
         "<input type='hidden' name='cards_json' data-import-json>"
         "<button class='button secondary' type='submit' data-import-submit>Yedekten yükle</button>"
-        "</form></div></section>"
+        "</form></div></div></details></section>"
     )
 
 
@@ -882,6 +1001,7 @@ EXPORTABLE_CARD_KEYS = (
     "night_mode", "night_start", "night_end", "include_variations", "priority",
     "official_seller_only", "url_1", "url_2", "url_3", "url_4", "url_5",
     "active", "silent", "test_mode", "notify_on_stock", "smart_drop_percent", "smart_low_90d",
+    "near_target_percent", "archived", "purchased_price", "return_guard_until",
 )
 
 

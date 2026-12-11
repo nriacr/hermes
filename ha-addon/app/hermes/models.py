@@ -31,6 +31,10 @@ class WatchRule:
     notify_on_stock: bool = False
     smart_drop_percent: Optional[int] = None
     smart_low_90d: bool = False
+    near_target_percent: Optional[int] = None
+    archived: bool = False
+    purchased_price: Optional[Decimal] = None
+    return_guard_until: str = ""
     check_now_token: str = ""
     max_items_to_scan: int = 60
     active: bool = True
@@ -124,6 +128,9 @@ class HermesConfig:
     watches: List[WatchRule]
     telegram: TelegramConfig
     config_errors: List[str] = field(default_factory=list)
+    quiet_hours_enabled: bool = False
+    quiet_hours_start: str = "00:00"
+    quiet_hours_end: str = "08:00"
     # One summary message a day at 09:00 (reads, errors, best deals).
 
 

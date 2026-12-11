@@ -1404,3 +1404,92 @@ class Paket1And2RegressionTests(DataFilesMixin, unittest.TestCase):
         bad_import = self.authorized_request(router, "/settings/import-cards", method="POST", body=bad_body)
         self.assertEqual(bad_import.status, 303)
         self.assertIn("saved=fail", bad_import.headers["Location"])
+
+    def test_paket_1_to_4_dashboard_and_settings_ui(self):
+        from hermes.web.pricechart import _thousands, detail_chart
+
+        self.assertEqual(_thousands(649.0), "649 TL")
+        self.assertEqual(_thousands(2450.0), "2,5K")
+        now = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+        pts = [(now - timedelta(days=2), 1000.0), (now - timedelta(days=1), 800.0)]
+        other = [(now - timedelta(days=2), 1100.0), (now - timedelta(days=1), 950.0)]
+        svg = detail_chart(pts, 750.0, other=other, names=("Hepsiburada", "MediaMarkt"), until=now,
+                           avg_90d=920.0, all_time_low=(now - timedelta(days=1), 800.0),
+                           smart_threshold=780.0, partner_color="#df0000")
+        self.assertIn("#ffd07a", svg)
+        self.assertIn("#86dfb7", svg)
+        self.assertIn("#7be0ff", svg)
+        self.assertIn("#df0000", svg)
+
+        # Mover diversity: 3 variants sharing tracking_id yield at most 1 mover in that direction.
+        mover_points = [(now - timedelta(days=i), 90000.0 if i > 3 else 80000.0) for i in range(10, 0, -1)]
+        dyson_points = [(now - timedelta(days=i), 25000.0 if i > 3 else 21000.0) for i in range(10, 0, -1)]
+        o1 = dashboard.Offer(row=price_row(product_title="iPhone Turuncu", price="80.000 TL", target="90.000 TL", tracking_id="card-ip"),
+                             seller="Amazon", title="iPhone Turuncu", stock="", site="site-amazon", price=Decimal("80000"),
+                             target=Decimal("90000"), low=Decimal("80000"), high=Decimal("90000"), hit=True, warehouse=False,
+                             checked_at=now.isoformat(), points=mover_points)
+        o2 = dashboard.Offer(row=price_row(product_title="iPhone Siyah", price="81.000 TL", target="90.000 TL", tracking_id="card-ip"),
+                             seller="Amazon", title="iPhone Siyah", stock="", site="site-amazon", price=Decimal("81000"),
+                             target=Decimal("90000"), low=Decimal("81000"), high=Decimal("90000"), hit=True, warehouse=False,
+                             checked_at=now.isoformat(), points=mover_points)
+        o3 = dashboard.Offer(row=price_row(product_title="Dyson", price="21.000 TL", target="25.000 TL", seller="Hepsiburada", tracking_id="card-dy"),
+                             seller="Hepsiburada", title="Dyson", stock="", site="site-hepsiburada", price=Decimal("21000"),
+                             target=Decimal("25000"), low=Decimal("21000"), high=Decimal("25000"), hit=True, warehouse=False,
+                             checked_at=now.isoformat(), points=dyson_points)
+        falls = dict(dashboard.mover_columns([o1, o2, o3]))["fall"]
+        self.assertEqual([item.row["tracking_id"] for item, _ in falls], ["card-dy", "card-ip"])
+
+        # Dashboard tabs, PIN-gated detail actions, stock last price + bell, Telegram 15 items + status.
+        rows = [
+            price_row(product_title="Dyson", seller="Hepsiburada", price="21.000 TL", target="25.000 TL", tracking_id="card-dy"),
+            price_row(product_title="iPhone 18", seller="Amazon", price="85.000 TL", target="80.000 TL", tracking_id="card-ip"),
+        ]
+        stock_rows = [{"seller": "Network", "product_title": "Ceket 50", "product_url": "https://www.network.com.tr/p/1",
+                       "target": "4.000 TL", "reason": "Stokta yok", "checked_at": now.isoformat()}]
+        state = {"k1": {"url": "https://www.network.com.tr/p/1", "last_price": "5499"}}
+        opts = {"telegram_enabled": True, "channels": ["@a"], "keywords": ["k1", "k2"],
+                "takip_edilenler": [{"id": "c-net", "url_1": "https://www.network.com.tr/p/1", "notify_on_stock": True}]}
+        tg_status = {"recent_notifications": [{"keyword": f"kw{i}", "channel": "@a", "created_at": "10:00", "message": "m"} for i in range(15)]}
+        locked_html = dashboard.render_summary({"rows": rows, "stock_rows": stock_rows}, state, tg_status, [],
+                                               options=opts, pin_unlocked=False)
+        unlocked_html = dashboard.render_summary({"rows": rows, "stock_rows": stock_rows}, state, tg_status, [],
+                                                 options=opts, pin_unlocked=True, csrf="tok")
+        self.assertIn("data-watch-search", locked_html)
+        self.assertIn("data-watch-sort", locked_html)
+        self.assertIn("5.499 TL", locked_html)
+        self.assertIn("Stok alarmı", locked_html)
+        self.assertIn("kw14", locked_html)
+        self.assertNotIn("data-detail-check-now", locked_html)
+        self.assertIn("data-detail-check-now='card-dy'", unlocked_html)
+
+        # Settings UI: price pill, status filter, collapsible timing/backup, archive + quiet hours persistence.
+        self.write_options({
+            "pushover_user_key": "u", "pushover_api_token": "t",
+            "takip_edilenler": [{"id": "c1", "name": "Dyson", "target_price": 22000,
+                                 "url_1": "https://www.hepsiburada.com/dyson-p-1", "active": True}],
+        })
+        (self.data.files.summary).write_text(json.dumps({"rows": rows}), encoding="utf-8")
+        page_html = settings.render_settings_page(".", {}).decode("utf-8")
+        self.assertIn("watch-price-pill", page_html)
+        self.assertIn("data-status-filter", page_html)
+        self.assertIn("<details><summary>Zamanlama ve gece sessizliği</summary>", page_html)
+        self.assertIn("<details><summary>Kart yedekleme ve geri yükleme</summary>", page_html)
+
+        built = settings.build_watches({
+            "watches_count": ["1"],
+            "watches_0_name": ["Dyson"],
+            "watches_0_target_price": ["22000"],
+            "watches_0_url_1": ["https://www.hepsiburada.com/dyson-p-1"],
+            "watches_0_active": ["1"],
+            "watches_0_near_target_percent": ["3"],
+            "watches_0_archived": ["1"],
+            "watches_0_purchased_price": ["21499"],
+            "watches_0_return_guard_14d": ["1"],
+        })
+        self.assertEqual((built[0]["near_target_percent"], built[0]["archived"], built[0]["purchased_price"]), (3, True, 21499))
+        self.assertTrue(built[0]["return_guard_until"])
+        timing_opts = {"interval_seconds": 60, "request_delay_min_seconds": 3, "request_delay_max_seconds": 8}
+        settings._update_timing_options(timing_opts, {"interval_seconds": ["60"], "quiet_hours_enabled": ["1"],
+                                                      "quiet_hours_start": ["00:00"], "quiet_hours_end": ["08:00"]})
+        self.assertTrue(timing_opts["quiet_hours_enabled"])
+        self.assertEqual((timing_opts["quiet_hours_start"], timing_opts["quiet_hours_end"]), ("00:00", "08:00"))

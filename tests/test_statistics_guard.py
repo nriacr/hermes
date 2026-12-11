@@ -84,3 +84,43 @@ class NetworkOutageTests(unittest.TestCase):
             html = page.render_tiles([], [])
         read_last.assert_called_once()
         self.assertIn("42 sn", html)
+
+
+class StatisticsPaket3Tests(unittest.TestCase):
+    def test_30d_period_rollup_outbox_cart_guard_and_system_footer(self):
+        from datetime import datetime, timedelta, timezone
+        from support import TempData
+        from hermes.history import History, read_stats_rollup
+        from hermes.monitor.state import guard_store, site_guard_key
+
+        data = TempData()
+        try:
+            hist = History.at(data.files.database)
+            now = datetime.now(timezone.utc)
+            hist.record_read("amazon", "ok", 120, "k1", "1m", "")
+            hist.record_read("amazon", "http_503", 250, "k1", "1m", "503")
+            hist.database.transaction([
+                ("INSERT OR REPLACE INTO snapshots VALUES (?,?)", ("cart_session_problem", "")),
+                ("INSERT INTO outbox(id,payload,state,attempts,due,created,delivered) VALUES (?,?,?,?,?,?,?)",
+                 ("o1", '{"price":"100","message":"Site: Amazon\\nÜrün"}', "sent", 1, now.timestamp(), now.timestamp() - 2, now.timestamp())),
+            ])
+            rollup = read_stats_rollup(data.files.database, now - timedelta(days=30), now - timedelta(days=31), 21600)
+            tiles_html, chart_html, figs, err_html, spells_html, daily_html, outage = page._build_from_rollup(
+                rollup, now - timedelta(days=30), now, "30d"
+            )
+            self.assertIn("30 gün", page.render_period_switch(".", "30d"))
+            self.assertEqual(figs[0].reads, 2)
+            self.assertIn("503 · site meşgul", err_html)
+            state = {}
+            guard_store(state)[site_guard_key("amazon")] = {"until": (now + timedelta(minutes=12)).isoformat(), "kind": "http_503"}
+            sites_html = page.render_sites(figs, {}, guards=guard_store(state), now=now)
+            self.assertIn("Erişim molasında", sites_html)
+            with mock.patch.object(page, "DATABASE_PATH", data.files.database):
+                outbox_html = page.render_outbox_and_cart("Son 30 gün", now - timedelta(days=30))
+                sys_html = page.render_system_footer()
+            self.assertIn("Amazon Sepet", outbox_html)
+            self.assertIn("Bugün 0 / 5 sepet", outbox_html)
+            self.assertIn("hermes.db", sys_html)
+            hist.close()
+        finally:
+            data.cleanup()

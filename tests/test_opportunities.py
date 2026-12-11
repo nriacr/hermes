@@ -85,6 +85,33 @@ class OpportunityHistoryTests(unittest.TestCase):
         self.assertIn("DEPO", html)
         self.assertNotIn("· Amazon Depo", html)
 
+    def test_smart_drop_return_guard_and_near_target_labels_and_ceiling(self):
+        from datetime import datetime, timedelta
+
+        now = datetime.now().astimezone()
+        self.put("sd", {"title": "Akıllı", "message": "Site: Network\nCeket", "url": "https://n/1",
+                        "price": "3990", "target": "3500", "smart_drop": True, "offer_key": "k_sd"})
+        self.put("rg", {"title": "İade", "message": "Site: Amazon\nKulaklık", "url": "https://a/2",
+                        "price": "900", "target": "800", "return_guard": True, "offer_key": "k_rg"})
+        self.put("nt", {"title": "Yakın", "message": "Site: Zara\nKaban", "url": "https://z/3",
+                        "price": "2050", "target": "2000", "near_target": True, "offer_key": "k_nt"})
+        items = {item.offer_key: item for item in opportunities.read_sent(self.data.files.database, now)}
+        self.assertEqual(items["k_sd"].kind, "smart_drop")
+        self.assertEqual(items["k_rg"].kind, "return_guard")
+        self.assertEqual(items["k_nt"].kind, "near_target")
+        from hermes.history import History
+        hist = History.at(self.data.files.database)
+        hist._write("test", [
+            ("INSERT INTO prices VALUES (?,?,?,?,?)", ("k_sd", "network", "Ceket", "3990", (now - timedelta(hours=2)).isoformat())),
+            ("INSERT INTO prices VALUES (?,?,?,?,?)", ("k_sd", "network", "Ceket", "4500", (now - timedelta(hours=1)).isoformat())),
+        ])
+        done = opportunities.add_durations([items["k_sd"]], {}, self.data.files.database, {}, now)[0]
+        self.assertAlmostEqual(done.held.total_seconds(), 3600, delta=2)
+        html = opportunities.render_rows([done, items["k_rg"], items["k_nt"]], {})
+        self.assertIn("Akıllı düşüş", html)
+        self.assertIn("İade koruması", html)
+        self.assertIn("Hedefe yakın", html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,12 @@
 # Değişiklik günlüğü
 
+## 4.49.0
+
+- **Paket 1 (Hızlı Düzeltmeler & Akıllı Bildirim):** Fırsat Geçmişi'nde akıllı düşüş etiketi ve süre hesabı düzeltildi, 1.000 TL altı grafik ekseni `TL` olarak gösterilmeye başlandı, Düşüştekiler/Yükseliştekiler bölümünde aynı kartın renkleri yerine kart çeşitliliği sağlandı, 7 ve 30 günlük İstatistik sayfası SQLite özetlemeyle hızlandırıldı ve Pushover bildirimlerine 90 günlük ortalama / tarihi dip bağlamı eklendi.
+- **Paket 2 (Ana Sayfa & Ayarlar UI Cilası):** Detay grafiğine 90g ortalama, tarihi dip ve akıllı düşüş eşiği eklendi; Takipte sekmesine arama/sıralama, Stokta yok satırlarına son bilinen fiyat ve stok alarmı rozeti, Telegram sekmesine bağlantı durumu ve son 15 kayıt, PIN açıkken detay penceresine hızlı kontrol/ayar kısayolu eklendi; Ayarlar'da kapalı kart fiyat özeti, durum filtresi, hızlı yüzde hedef düğmeleri (`-%5`/`-%10`/`-%15`/`-%25`) ve açılır-kapanır Zamanlama/Yedekleme kutuları sunuldu.
+- **Paket 3 (İstatistik & Görünürlük):** 30 gün dönem seçeneği, Fırsatlar & Amazon Depo Sepet/oturum özeti, aktif site erişim molası rozeti ve Pi CPU/RAM + `hermes.db` boyut satırı eklendi.
+- **Paket 4 (Yeni Yetenekler):** Çok mağazalı kartlarda mağaza kıyaslama grafiği, "Satın aldım / Arşivle" + 14 gün iade koruması, isteğe bağlı hedefe yakın sessiz ön uyarı (`%1–20`), genel gece sessizliği, Telegram botuna `⚡ Şimdi kontrol et`, `/firsatlar` ve `/dusenler` komutları, Home Assistant `hermes_firsat` olayına `alarm_turu` ve `kart_id` eklendi.
+
 ## 4.48.0
 
 - Yeniden başlatmadan tek kart "Şimdi kontrol et": Ayarlar sayfasındaki her takip kartına Hermes'i yeniden başlatmadan o kartı hemen kontrol sırasına alan "Şimdi kontrol et" düğmesi eklendi.

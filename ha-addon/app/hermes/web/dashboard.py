@@ -13,6 +13,7 @@ from operator import itemgetter
 from statistics import median
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..config import read_options, watch_urls
 from ..constants import (
     APP_VERSION,
     DATABASE_PATH,
@@ -157,7 +158,10 @@ class Offer:
     checked_at: str
     points: list = field(default_factory=list)
     target_points: list = field(default_factory=list)  # recorded target changes of the card, oldest first
-    partner_points: list = field(default_factory=list)  # the same product's other offer (Depo <-> new)
+    partner_points: list = field(default_factory=list)  # the same product's other offer (Depo <-> new or other store)
+    partner_names: Tuple[str, str] = ("Yeni", "Depo")
+    partner_color: Optional[str] = None
+    smart_threshold: Optional[float] = None
 
     @property
     def gap_share(self) -> Decimal:
@@ -191,16 +195,48 @@ def build_offers(rows: List[Dict[str, Any]], state: Dict[str, Any]) -> List[Offe
     return offers
 
 
+SITE_HEX_COLORS = {
+    "site-amazon": "#f0be86",
+    "site-hepsiburada": "#ff6000",
+    "site-trendyol": "#f27a1a",
+    "site-network": "#c9ccd6",
+    "site-beymenclub": "#d4b896",
+    "site-zara": "#ffffff",
+    "site-hm": "#e50010",
+    "site-togg": "#00b5e2",
+    "site-ikea": "#ffdb00",
+    "site-mediamarkt": "#df0000",
+}
+
+
 def _pair_partners(offers: List[Offer]) -> None:
-    """Link each offer to the same product's offer of the other condition, so the sheet can draw both lines."""
+    """Link each offer to the same product's Depo counterpart or a sibling store on the same card."""
     by_identity: Dict[tuple, Dict[bool, Offer]] = {}
+    by_card: Dict[str, List[Offer]] = {}
     for offer in offers:
         identity = (str(offer.row.get("product_url") or ""), str(offer.row.get("tracking_id") or ""))
         if identity[0]:
             by_identity.setdefault(identity, {}).setdefault(offer.warehouse, offer)
+        tid = str(offer.row.get("tracking_id") or "").strip()
+        if tid:
+            by_card.setdefault(tid, []).append(offer)
     for pair in by_identity.values():
         if len(pair) == 2:
             pair[True].partner_points, pair[False].partner_points = pair[False].points, pair[True].points
+            pair[True].partner_names = ("Depo", "Yeni")
+            pair[False].partner_names = ("Yeni", "Depo")
+    for card_offers in by_card.values():
+        for offer in card_offers:
+            if offer.partner_points:
+                continue
+            sibling = next(
+                (other for other in card_offers if other is not offer and other.site != offer.site and other.points),
+                None,
+            )
+            if sibling is not None:
+                offer.partner_points = sibling.points
+                offer.partner_names = (offer.seller, sibling.seller)
+                offer.partner_color = SITE_HEX_COLORS.get(sibling.site, "#ffd35c")
 
 
 def variant_labels(titles: List[str]) -> List[List[str]]:
@@ -266,8 +302,27 @@ def mover_change_chip(change: Decimal) -> str:
     return f"<span class='ov-chg {direction}' title='{title}'>{symbol} %{percent_text(change)}</span>"
 
 
+def _mover_card_key(offer: Offer) -> str:
+    row = getattr(offer, "row", None)
+    if isinstance(row, dict):
+        return str(row.get("tracking_id") or row.get("search_group") or row.get("product_url") or id(offer))
+    return str(id(offer))
+
+
+def _unique_card_movers(items: List[Tuple[Offer, Decimal]]) -> List[Tuple[Offer, Decimal]]:
+    seen = set()
+    unique = []
+    for offer, change in items:
+        key = _mover_card_key(offer)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append((offer, change))
+    return unique
+
+
 def mover_columns(offers: List[Offer]) -> List[Tuple[str, List[Tuple[Offer, Decimal]]]]:
-    """The largest percentage changes first, by direction."""
+    """The largest percentage changes first, by direction, at most one representative per watch card."""
     now = datetime.now().astimezone()
     falls, rises = [], []
     for offer in offers:
@@ -276,7 +331,7 @@ def mover_columns(offers: List[Offer]) -> List[Tuple[str, List[Tuple[Offer, Deci
             (falls if change < 0 else rises).append((offer, change))
     falls.sort(key=itemgetter(1))
     rises.sort(key=itemgetter(1), reverse=True)
-    return [("fall", falls), ("rise", rises)]
+    return [("fall", _unique_card_movers(falls)), ("rise", _unique_card_movers(rises))]
 
 
 def average_chip(offer: Offer) -> str:
@@ -302,7 +357,7 @@ def site_dot(offer: Offer) -> str:
     return f"<span class='ov-site'>{escape(offer.seller)}</span>{depo}"
 
 
-def detail_html(offer: Offer) -> str:
+def detail_html(offer: Offer, *, base: str = ".", pin_unlocked: bool = False, csrf: str = "") -> str:
     """Everything known about one offer; shown in the sheet that opens when its card is tapped."""
     proximity = max(0, min(100, int(offer.target / offer.price * 100))) if offer.price else 0
     gap = abs(offer.price - offer.target)
@@ -318,31 +373,52 @@ def detail_html(offer: Offer) -> str:
     if not offer.warehouse:
         interval = PRIORITY_LABELS[normalize_priority(offer.row.get("priority"))]
         cells += f"<div class='ov-fact'><span>Tarama sıklığı</span><b>{priority_dot(offer.row.get('priority'))}{escape(interval)}</b></div>"
-    stats = window_stats(offer.points, _parse_local_time(offer.checked_at) or datetime.now().astimezone())
+    now_dt = _parse_local_time(offer.checked_at) or datetime.now().astimezone()
+    stats = window_stats(offer.points, now_dt)
+    avg_90d = stats.average if stats and stats.days >= MIN_HISTORY_DAYS and stats.average > 0 else None
+    all_time_low = min(offer.points, key=lambda p: p[1]) if len(offer.points) > 1 else None
     if stats and stats.days >= MIN_HISTORY_DAYS:
         days = min(WINDOW_DAYS, int(stats.days))
         cells += (f"<div class='ov-fact'><span>Son {days} gün en düşük</span><b>{lira(Decimal(str(round(stats.low))))}</b></div>"
                   f"<div class='ov-fact'><span>Son {days} gün ortalaması</span><b>{lira(Decimal(str(round(stats.average))))}</b></div>")
+    if offer.partner_points:
+        other_last = offer.partner_points[-1][1]
+        cheaper = offer.partner_names[0] if float(offer.price) <= other_last else offer.partner_names[1]
+        cells += f"<div class='ov-fact'><span>En ucuz</span><b>{escape(cheaper)}</b></div>"
     cells += f"<div class='ov-fact'><span>Son güncelleme</span><b>{escape(relative_time_text(offer.checked_at))}</b></div>"
     if len(offer.points) > 1:
         cells += (f"<div class='ov-fact'><span>İlk kayıtlı fiyat</span><b>{lira(Decimal(str(offer.points[0][1])))}</b></div>"
                   f"<div class='ov-fact'><span>Takip başlangıcı</span><b>{offer.points[0][0].strftime('%d.%m.%Y')}</b></div>")
-    names = ("Depo", "Yeni") if offer.warehouse else ("Yeni", "Depo")
-    chart = (ranged_chart(offer.points, float(offer.target), _parse_local_time(offer.checked_at) or datetime.now().astimezone(),
-                          offer.partner_points, names, offer.target_points)
+    chart = (ranged_chart(offer.points, float(offer.target), now_dt,
+                          offer.partner_points, offer.partner_names, offer.target_points,
+                          avg_90d=avg_90d, all_time_low=all_time_low,
+                          smart_threshold=offer.smart_threshold, partner_color=offer.partner_color)
              if offer.points
              else "")
     product_url = safe_http_url(offer.row.get("product_url"))
     link_html = (f"<a class='ov-d-link' href='{escape(product_url, quote=True)}' target='_blank' rel='noopener noreferrer'>Ürüne git →</a>"
                  if product_url else "")
     depo = "<span class='ov-depo'>DEPO</span>" if offer.warehouse else ""
+    tracking_id = str(offer.row.get("tracking_id") or "").strip()
+    pin_actions = ""
+    if pin_unlocked and tracking_id:
+        check_url = escape(link(base, "settings/check-card"), quote=True)
+        settings_url = escape(link(base, "settings") + f"#card-{tracking_id}", quote=True)
+        pin_actions = (
+            "<div class='ov-sheet-actions'>"
+            f"<button type='button' class='button secondary' data-detail-check-now='{escape(tracking_id, quote=True)}' "
+            f"data-check-url='{check_url}' data-csrf='{escape(csrf, quote=True)}'>Şimdi kontrol et</button>"
+            f"<a class='button secondary' href='{settings_url}'>Ayarlarda aç</a>"
+            "<span class='ov-detail-status' data-detail-status></span>"
+            "</div>"
+        )
     return (
         f"<div class='ov-d-top'>{site_avatar(offer.seller, offer.site)}<h3>{escape(offer.title)}{depo}</h3>{link_html}"
         "<button type='button' class='ov-x' data-close aria-label='Kapat'>×</button></div>"
         f"<div class='ov-d-price'><b>{price_parts(offer.price)}</b>{change_chip(offer)}{gap_chip}{average_chip(offer)}</div>"
         f"<div class='ov-meter'><div class='ov-meter-track'><div class='ov-meter-fill' style='width:{proximity}%'></div></div>"
         f"<p><span>Hedef {lira(offer.target)}</span><span>%{proximity} yakınlık</span></p></div>"
-        f"<div class='ov-facts'>{cells}</div><div class='ov-chartbox'>{chart}</div>"
+        f"<div class='ov-facts'>{cells}</div><div class='ov-chartbox'>{chart}</div>{pin_actions}"
     )
 
 
@@ -350,7 +426,7 @@ def card_attributes(offer: Offer) -> str:
     return f"data-open tabindex='0' role='button' aria-label='{escape(offer.title, quote=True)}'"
 
 
-def render_deal(offer: Offer) -> str:
+def render_deal(offer: Offer, *, base: str = ".", pin_unlocked: bool = False, csrf: str = "") -> str:
     share = float(-offer.gap_share * 100)
     off_text = "hedef fiyatta" if offer.price == offer.target else "hedefin altında"
     off_value = "0" if offer.price == offer.target else percent_text(share)
@@ -362,25 +438,32 @@ def render_deal(offer: Offer) -> str:
         f"<div class='ov-deal-foot'><div class='ov-price'>{price_parts(offer.price)}</div>"
         f"<div class='ov-deal-side'>{sparkline(offer.points, SPOT_SIZE)}"
         f"<div class='ov-off'>{off_prefix}{off_value}<small>{off_text}</small></div></div></div>"
-        f"<div class='ov-detail' hidden>{detail_html(offer)}</div></article>"
+        f"<div class='ov-detail' hidden>{detail_html(offer, base=base, pin_unlocked=pin_unlocked, csrf=csrf)}</div></article>"
     )
 
 
 def render_tile(offer: Offer, tags: Optional[List[str]] = None, index: int = 0, key: str = "", hidden: bool = False,
-                movement: Optional[Decimal] = None) -> str:
+                movement: Optional[Decimal] = None, *, base: str = ".", pin_unlocked: bool = False, csrf: str = "") -> str:
     """One watch card; a mover card (columns above the list) borrows the sheet of its list card instead of repeating it."""
     depo = "<span class='ov-depo'>DEPO</span>" if offer.warehouse else ""
     tag_html = f"<div class='ov-vars'>{depo}{''.join(f'<em>{escape(tag)}</em>' for tag in tags or [])}</div>" if tags or depo else ""
     mover = ("fall" if movement < 0 else "rise") if movement is not None else ""
     classes = f"ov-tile {offer.site}{' ov-tile-depo' if offer.warehouse else ''}{' ov-mv' if mover else ''}"
-    extra = (f" data-k='{key}'" if key else "") + (f" data-mv='{mover}'" if mover else "") + (" hidden" if hidden else "")
+    first_price = offer.points[0][1] if offer.points else float(offer.price)
+    drop_pct = max(0.0, (first_price - float(offer.price)) / first_price * 100) if first_price > 0 else 0.0
+    extra = (
+        (f" data-k='{key}'" if key else "")
+        + (f" data-mv='{mover}'" if mover else "")
+        + f" data-gap='{float(offer.gap_share):.4f}' data-drop='{drop_pct:.2f}' data-order='{index}'"
+        + (" hidden" if hidden else "")
+    )
     return (
         f"<article class='{classes}' data-site='{offer.site}'{extra} style='--n:{index}' {card_attributes(offer)}>"
         f"{site_avatar(offer.seller, offer.site)}"
         f"<div class='ov-tx'><h4 title='{escape(offer.title, quote=True)}'>{escape(offer.title)}</h4>{tag_html}"
         f"<div class='ov-price'>{price_parts(offer.price)}</div></div>"
         f"<div class='ov-side'>{sparkline(offer.points)}{mover_change_chip(movement) if movement is not None else change_chip(offer)}{ago_html(offer.checked_at)}</div>"
-        + ("" if mover else f"<div class='ov-detail' hidden>{detail_html(offer)}</div>") + "</article>"
+        + ("" if mover else f"<div class='ov-detail' hidden>{detail_html(offer, base=base, pin_unlocked=pin_unlocked, csrf=csrf)}</div>") + "</article>"
     )
 
 
@@ -407,7 +490,7 @@ def group_offers(offers: List[Offer]):
     return singles, sections
 
 
-def render_watch_pane(offers: List[Offer]) -> str:
+def render_watch_pane(offers: List[Offer], *, base: str = ".", pin_unlocked: bool = False, csrf: str = "") -> str:
     seen_sites: Dict[str, str] = {}
     for offer in offers:
         seen_sites.setdefault(offer.site, offer.seller)
@@ -415,6 +498,15 @@ def render_watch_pane(offers: List[Offer]) -> str:
     chips = ("<div class='ov-filters'><button type='button' class='ov-chip' data-filter='all' aria-pressed='true'>Tümü</button>"
              + "".join(f"<button type='button' class='ov-chip {site}' data-filter='{site}' aria-pressed='false'><i></i>{escape(name)}</button>"
                        for site, name in sites) + "</div>")
+    tools = (
+        "<div class='ov-tools-row'>"
+        "<input type='search' class='ov-search' data-watch-search placeholder='Ürün ara...' aria-label='Takipteki üründe ara' autocomplete='off'>"
+        "<div class='ov-sort-group' role='group' aria-label='Sıralama'>"
+        "<button type='button' class='ov-sort-btn' data-watch-sort='default' aria-pressed='true'>Varsayılan</button>"
+        "<button type='button' class='ov-sort-btn' data-watch-sort='closest' aria-pressed='false'>Hedefe en yakın</button>"
+        "<button type='button' class='ov-sort-btn' data-watch-sort='drop' aria-pressed='false'>En çok düşen</button>"
+        "</div></div>"
+    )
     if not offers:
         return chips + "<p class='ov-empty'>Yok.</p>"
     keys = {id(offer): f"o{number}" for number, offer in enumerate(offers)}
@@ -424,7 +516,8 @@ def render_watch_pane(offers: List[Offer]) -> str:
     # (hidden) so a site filter can pick its own without a reload. Those cards leave the list below.
     movers = ""
     for kind, members in columns:
-        cards = "".join(render_tile(offer, None, number, keys[id(offer)], number >= MOVER_COUNT, movement=change)
+        cards = "".join(render_tile(offer, None, number, keys[id(offer)], number >= MOVER_COUNT, movement=change,
+                                    base=base, pin_unlocked=pin_unlocked, csrf=csrf)
                         for number, (offer, change) in enumerate(members))
         # The heading sits in the top edge of a thin frame around its row of cards.
         movers += (f"<fieldset class='ov-mv-box' data-mv-head='{kind}'{'' if members else ' hidden'}>"
@@ -432,7 +525,8 @@ def render_watch_pane(offers: List[Offer]) -> str:
     singles, sections = group_offers(offers)
 
     def tile(offer, tag, number):
-        return render_tile(offer, tag, number, keys[id(offer)], id(offer) in used)
+        return render_tile(offer, tag, number, keys[id(offer)], id(offer) in used,
+                           base=base, pin_unlocked=pin_unlocked, csrf=csrf)
 
     first = movers + "".join(tile(offer, None, number) for number, offer in enumerate(singles))
     body = f"<div class='ov-tiles ov-list'>{first}</div>" if first else ""
@@ -442,30 +536,57 @@ def render_watch_pane(offers: List[Offer]) -> str:
         body += (f"<section class='ov-group'{hidden}><h3 class='ov-group-head {members[0].site}'><i></i><b title='{escape(label, quote=True)}'>{escape(label)}</b>"
                  f"<span>{len(members)} sonuç</span></h3><div class='ov-tiles ov-list'>"
                  f"{''.join(tile(member, tag, number) for number, (member, tag) in enumerate(zip(members, tags, strict=False)))}</div></section>")
-    return chips + body
+    return chips + tools + body
 
 
-def render_stock_pane(rows: List[Dict[str, Any]]) -> str:
+def render_stock_pane(rows: List[Dict[str, Any]], state: Optional[Dict[str, Any]] = None,
+                      options: Optional[Dict[str, Any]] = None) -> str:
     if not rows:
         return "<p class='ov-empty'>Yok.</p>"
+    last_prices: Dict[str, Decimal] = {}
+    if isinstance(state, dict):
+        for key, entry in state.items():
+            if key == "_meta" or not isinstance(entry, dict):
+                continue
+            url_key = str(entry.get("url") or "").strip()
+            price_val = parse_turkish_money(entry.get("last_price"))
+            if url_key and price_val is not None:
+                last_prices[url_key] = price_val
+    stock_alert_urls = set()
+    if isinstance(options, dict):
+        for card in options.get("takip_edilenler") or []:
+            if isinstance(card, dict) and parse_bool(card.get("notify_on_stock"), default=False):
+                for url_item in watch_urls(card):
+                    stock_alert_urls.add(url_item)
     items = []
     for row in sorted(rows, key=lambda item: (repair_mojibake(str(item.get("seller") or "")).casefold(),
                                               repair_mojibake(str(item.get("product_title") or "")).casefold())):
         seller = repair_mojibake(row.get("seller") or "-")
         title = repair_mojibake(row.get("product_title") or "-").strip() or "-"
-        url = safe_http_url(row.get("product_url"))
+        raw_url = str(row.get("product_url") or "").strip()
+        url = safe_http_url(raw_url)
         name = (f"<a href='{escape(url, quote=True)}' target='_blank' rel='noopener noreferrer'>{escape(title)}</a>" if url else escape(title))
+        last_known = last_prices.get(raw_url)
+        last_html = f" · son {escape(lira(last_known))}" if last_known is not None else ""
+        bell_html = " <span class='ov-stock-bell'>🔔 Stok alarmı</span>" if raw_url in stock_alert_urls else ""
         items.append(
             f"<li class='ov-row {site_theme_class(seller)}'>{site_avatar(seller)}"
             f"<div class='ov-tx'><h4>{name}</h4><span>{escape(seller)} · {escape(repair_mojibake(row.get('reason') or 'Stokta yok'))} · hedef "
-            f"{escape(display_tl(row.get('target', '-')))}</span></div>{ago_html(row.get('checked_at'))}</li>")
+            f"{escape(display_tl(row.get('target', '-')))}{last_html}{bell_html}</span></div>{ago_html(row.get('checked_at'))}</li>")
     return f"<ul class='ov-rows'>{''.join(items)}</ul>"
 
 
-def render_telegram_pane(status: Dict[str, Any]) -> str:
+def render_telegram_pane(status: Dict[str, Any], options: Optional[Dict[str, Any]] = None) -> str:
     items = status.get("recent_notifications") if isinstance(status.get("recent_notifications"), list) else []
+    status_line = ""
+    if isinstance(options, dict) and options:
+        enabled = parse_bool(options.get("telegram_enabled"), default=False)
+        ch_count = len(options.get("channels") or []) if isinstance(options.get("channels"), list) else 0
+        kw_count = len(options.get("keywords") or []) if isinstance(options.get("keywords"), list) else 0
+        state_text = f"Aktif · {ch_count} kanal · {kw_count} kelime" if enabled else "Kapalı"
+        status_line = f"<div class='ov-tg-status'><span>Telegram bağlantısı: <b>{escape(state_text)}</b></span><span>Son {min(15, len(items))} eşleşme</span></div>"
     rows = []
-    for item in items[:5]:
+    for item in items[:15]:
         if not isinstance(item, dict):
             continue
         keyword = escape(str(item.get("keyword") or "-"))
@@ -474,7 +595,7 @@ def render_telegram_pane(status: Dict[str, Any]) -> str:
         rows.append(f"<li class='ov-row'><div class='ov-tx'><h4>{title}</h4>"
                     f"<span>{escape(str(item.get('channel') or '-'))} · {escape(str(item.get('created_at') or '-'))}</span>"
                     f"<p>{escape(str(item.get('message') or ''))}</p></div></li>")
-    return f"<ul class='ov-rows'>{''.join(rows)}</ul>" if rows else "<p class='ov-empty'>Yok.</p>"
+    return status_line + (f"<ul class='ov-rows'>{''.join(rows)}</ul>" if rows else "<p class='ov-empty'>Yok.</p>")
 
 
 def short_product_name(title, variant="") -> str:
@@ -530,14 +651,29 @@ def render_errors(errors: List[Dict[str, Any]]) -> str:
 
 
 def render_summary(payload: Dict[str, Any], state: Dict[str, Any], telegram_status: Dict[str, Any], errors: List[Dict[str, Any]],
-                   history: Tuple[int, str] = (0, "<p class='ov-empty'>Yok.</p>")) -> str:
+                   history: Tuple[int, str] = (0, "<p class='ov-empty'>Yok.</p>"), *,
+                   options: Optional[Dict[str, Any]] = None, base: str = ".", pin_unlocked: bool = False, csrf: str = "") -> str:
     rows = [row for row in payload.get("rows", []) if isinstance(row, dict)] if isinstance(payload.get("rows"), list) else []
     stock_rows = [row for row in payload.get("stock_rows", []) if isinstance(row, dict)] if isinstance(payload.get("stock_rows"), list) else []
     if not rows and not stock_rows and not history[0]:
-        recent = render_telegram_pane(telegram_status) if telegram_status.get("recent_notifications") else ""
+        recent = render_telegram_pane(telegram_status, options=options) if telegram_status.get("recent_notifications") else ""
         return ("<section class='ov-hero'><p>İlk kontrol döngüsü tamamlandığında son fiyat tablosu burada görünecek.</p></section>"
                 + (f"<h2 class='ov-sec'>Telegram</h2>{recent}" if recent else "") + render_errors(errors))
     offers = build_offers(rows, state)
+    if isinstance(options, dict):
+        smart_pcts = {
+            str(card.get("id") or ""): int(card["smart_drop_percent"])
+            for card in (options.get("takip_edilenler") or [])
+            if isinstance(card, dict) and card.get("id") and card.get("smart_drop_percent")
+        }
+        if smart_pcts:
+            now_dt = datetime.now().astimezone()
+            for offer in offers:
+                pct = smart_pcts.get(str(offer.row.get("tracking_id") or ""))
+                if pct and offer.points:
+                    st30 = window_stats(offer.points, now_dt, days=30)
+                    if st30 and st30.days >= MIN_HISTORY_DAYS and st30.average > 0:
+                        offer.smart_threshold = st30.average * (100 - pct) / 100
     deals = sorted((offer for offer in offers if offer.hit), key=lambda offer: offer.gap_share)
     watching = [offer for offer in offers if not offer.hit]
     cycle = escape(duration_text(payload.get("cycle_duration_seconds"), payload.get("cycle_duration_minutes") or "-"))
@@ -546,9 +682,9 @@ def render_summary(payload: Dict[str, Any], state: Dict[str, Any], telegram_stat
     numbers = (f"<div class='ov-nums'><div class='ov-num'><b>{len(offers)}</b><span>takipte</span></div>"
                f"<div class='ov-num'><b>{len(stock_rows)}</b><span>stokta yok</span></div>"
                f"<div class='ov-num deal'><b>{len(deals)}</b><span>fırsat</span></div></div>")
-    spot = (f"<h2 class='ov-sec'>Fırsatlar</h2><div class='ov-spot'>{''.join(render_deal(offer) for offer in deals)}</div>"
+    spot = (f"<h2 class='ov-sec'>Fırsatlar</h2><div class='ov-spot'>{''.join(render_deal(offer, base=base, pin_unlocked=pin_unlocked, csrf=csrf) for offer in deals)}</div>"
             if deals else "")
-    telegram_count = min(5, len(telegram_status.get("recent_notifications") or [])) if isinstance(telegram_status.get("recent_notifications"), list) else 0
+    telegram_count = min(15, len(telegram_status.get("recent_notifications") or [])) if isinstance(telegram_status.get("recent_notifications"), list) else 0
     tabs = (
         "<div class='ov-tabs' role='tablist'>"
         f"<button type='button' class='ov-tab' role='tab' data-tab='watch' aria-selected='true'>Takipte <small>{len(watching)}</small></button>"
@@ -556,9 +692,9 @@ def render_summary(payload: Dict[str, Any], state: Dict[str, Any], telegram_stat
         f"<button type='button' class='ov-tab' role='tab' data-tab='tg' aria-selected='false'>Telegram <small>{telegram_count}</small></button>"
         f"<button type='button' class='ov-tab' role='tab' data-tab='history' aria-selected='false'>Fırsat Geçmişi <small>{history[0]}</small></button></div>"
     )
-    panes = (f"<div class='ov-pane' data-pane='watch'>{render_watch_pane(watching)}</div>"
-             f"<div class='ov-pane' data-pane='stock' hidden>{render_stock_pane(stock_rows)}</div>"
-             f"<div class='ov-pane' data-pane='tg' hidden>{render_telegram_pane(telegram_status)}</div>"
+    panes = (f"<div class='ov-pane' data-pane='watch'>{render_watch_pane(watching, base=base, pin_unlocked=pin_unlocked, csrf=csrf)}</div>"
+             f"<div class='ov-pane' data-pane='stock' hidden>{render_stock_pane(stock_rows, state=state, options=options)}</div>"
+             f"<div class='ov-pane' data-pane='tg' hidden>{render_telegram_pane(telegram_status, options=options)}</div>"
              f"<div class='ov-pane' data-pane='history' hidden>{history[1]}</div>")
     return (f"<div class='ov-bar'>{status}{numbers}</div>{spot}{tabs}<div class='ov-panes'>{panes}</div>{render_errors(errors)}")
 
@@ -718,30 +854,36 @@ class _stage:
         _stage_map()[self.name] = [time.monotonic() - self.wall, time.thread_time() - self.cpu]
 
 
-def dashboard_live_html(base: str) -> str:
+def dashboard_live_html(base: str, *, pin_unlocked: bool = False, csrf: str = "") -> str:
     """The summary block, built from the current data (a copy at most a few seconds old is reused)."""
+    cache_key = f"{base}:unlocked" if (pin_unlocked or csrf) else base
     with _live_lock:
-        hit = _live_cache.get(base)
+        hit = _live_cache.get(cache_key)
         if hit and time.monotonic() - hit[0] <= _LIVE_FRESH_SECONDS:
             return hit[1]
     _stage_tls.stages = {}
     started = time.monotonic()
-    html = _build_dashboard_live_html(base)
+    html = (
+        _build_dashboard_live_html(base, pin_unlocked=pin_unlocked, csrf=csrf)
+        if pin_unlocked or csrf
+        else _build_dashboard_live_html(base)
+    )
     elapsed = time.monotonic() - started
     if elapsed > 1.5:
         parts = ", ".join(f"{name} {wall:.1f}/{cpu:.1f}" for name, (wall, cpu) in _stage_map().items())
         log(f"Panel özeti {elapsed:.1f} sn'de hazırlandı (adım duvar/işlemci sn: {parts})")
     with _live_lock:
-        _live_cache[base] = (time.monotonic(), html)
+        _live_cache[cache_key] = (time.monotonic(), html)
     return html
 
 
-def _build_dashboard_live_html(base: str) -> str:
+def _build_dashboard_live_html(base: str, *, pin_unlocked: bool = False, csrf: str = "") -> str:
     """Everything on the summary page that changes while it is open."""
     try:
         with _stage("veri"):
             payload = load_json(SUMMARY_PATH, {})
             state = load_json(STATE_PATH, {})
+            options = read_options()
     except (RuntimeError, sqlite3.Error):
         error = {"title": "Takip hafızası okunamadı", "meta": "Mevcut kayıtlar korunuyor",
                  "message": "Takip hafızasının incelenmesi gerekiyor. Ayarlar sayfası açık.",
@@ -769,11 +911,21 @@ def _build_dashboard_live_html(base: str) -> str:
     with _stage("fırsat geçmişi"):
         history = history_pane()
     with _stage("çizim"):
-        return access_notice + render_summary(payload if isinstance(payload, dict) else {}, state,
-                              telegram_status if isinstance(telegram_status, dict) else {}, errors, history)
+        return access_notice + render_summary(
+            payload if isinstance(payload, dict) else {},
+            state,
+            telegram_status if isinstance(telegram_status, dict) else {},
+            errors,
+            history,
+            options=options if isinstance(options, dict) else None,
+            base=base,
+            pin_unlocked=pin_unlocked,
+            csrf=csrf,
+        )
 
 
-def render_dashboard_page(base: str, params: Dict[str, List[str]], config_error: str = "") -> bytes:
+def render_dashboard_page(base: str, params: Dict[str, List[str]], config_error: str = "", *,
+                          pin_unlocked: bool = False, csrf: str = "") -> bytes:
     notice = ""
     for key in ("saved", "settings"):
         status = params.get(key, [""])[0]
@@ -783,7 +935,7 @@ def render_dashboard_page(base: str, params: Dict[str, List[str]], config_error:
     if config_error:
         notice += (f"<p class='notice notice-fail config-error'>Ayarlarda hata var, izleme durdu: {escape(config_error)} "
                    f"<a href='{escape(link(base, 'settings'), quote=True)}'>Ayarları düzelt</a></p>")
-    body = notice + live_region(base, "live/dashboard", dashboard_live_html(base))
+    body = notice + live_region(base, "live/dashboard", dashboard_live_html(base, pin_unlocked=pin_unlocked, csrf=csrf))
     return render_page(base, "dashboard", "Hermes", body, body_class="public ov ov-first", refresh_seconds=60,
                        scripts=live_script_tag(base) + overview_script_tag(base), after_main=SHEET)
 

@@ -906,7 +906,7 @@ async def _heartbeat() -> None:
         log("Telegram kanal dinleme devam ediyor.")
 
 
-async def _listen(config: HermesConfig, notifier: Pushover, providers=None) -> None:
+async def _listen(config: HermesConfig, notifier: Pushover, providers=None, check_card_now=None) -> None:
     """Listen until Telegram disconnects; the caller reconnects."""
     telegram_config = config.telegram
     _update_status(telegram_enabled=True, telegram_state="Bağlanıyor", telegram_channels=len(telegram_config.channels),
@@ -1006,7 +1006,7 @@ async def _listen(config: HermesConfig, notifier: Pushover, providers=None) -> N
             if telegram_config.bot_token:
                 from .bot import run_bot
 
-                bot_task = asyncio.create_task(run_bot(telegram_config, owner.id, providers))
+                bot_task = asyncio.create_task(run_bot(telegram_config, owner.id, providers, check_card_now=check_card_now))
             await client.run_until_disconnected()
         finally:
             tasks = [task for task in (heartbeat, bot_task, poll_watch) if task is not None]
@@ -1019,7 +1019,8 @@ async def _listen(config: HermesConfig, notifier: Pushover, providers=None) -> N
         await client.disconnect()
 
 
-def run_telegram_listener(config: HermesConfig, stop: Optional[threading.Event] = None, notifier=None, providers=None) -> None:
+def run_telegram_listener(config: HermesConfig, stop: Optional[threading.Event] = None, notifier=None,
+                          providers=None, check_card_now=None) -> None:
     stop = stop or threading.Event()
     if not config.telegram.enabled:
         _update_status(telegram_enabled=False, telegram_state="Pasif", telegram_channels=0, telegram_keywords=0,
@@ -1033,7 +1034,10 @@ def run_telegram_listener(config: HermesConfig, stop: Optional[threading.Event] 
         raise RuntimeError("Telegram bildirim kuyruğu yapılandırılmadı.")
     while not stop.is_set():
         try:
-            asyncio.run(_listen(config, notifier, providers))
+            if check_card_now is not None:
+                asyncio.run(_listen(config, notifier, providers, check_card_now=check_card_now))
+            else:
+                asyncio.run(_listen(config, notifier, providers))
         except WaitingForUser:
             log("Telegram kullanıcı işlemi bekliyor; ayarlar kaydedilince yeniden denenecek.")
             return
@@ -1043,10 +1047,11 @@ def run_telegram_listener(config: HermesConfig, stop: Optional[threading.Event] 
 
 
 def start_telegram_listener(config: HermesConfig, stop: Optional[threading.Event] = None, notifier=None,
-                            providers=None) -> Optional[threading.Thread]:
+                            providers=None, check_card_now=None) -> Optional[threading.Thread]:
     if not config.telegram.enabled:
         run_telegram_listener(config, stop, notifier)
         return None
-    thread = threading.Thread(target=run_telegram_listener, args=(config, stop, notifier, providers), name="telegram-listener", daemon=True)
+    thread = threading.Thread(target=run_telegram_listener, args=(config, stop, notifier, providers, check_card_now),
+                              name="telegram-listener", daemon=True)
     thread.start()
     return thread

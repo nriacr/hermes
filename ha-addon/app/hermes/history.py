@@ -550,3 +550,138 @@ def read_request_counts(path: Path, since: datetime) -> List[SiteRequests]:
     return sorted(by_site.values(), key=lambda report: (-report.total, report.site))
 
 
+def read_outbox_summary(path: Path, since_epoch: float) -> Dict[str, Any]:
+    """Summary of delivered/failed notifications in `outbox` since `since_epoch`."""
+    rows = _read(
+        path,
+        "SELECT state, created, delivered, payload FROM outbox WHERE created >= ?",
+        (since_epoch,),
+    )
+    sent = 0
+    failed = 0
+    delays: List[float] = []
+    sites: Dict[str, int] = {}
+    for state, created, delivered, raw_payload in rows:
+        try:
+            payload = json.loads(raw_payload) if raw_payload else {}
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict) or payload.get("price") is None:
+            continue
+        if state == "sent" and delivered is not None:
+            sent += 1
+            if created is not None and delivered >= created:
+                delays.append(float(delivered) - float(created))
+            lines = str(payload.get("message") or "").splitlines()
+            site = lines[0][5:].strip() if lines and lines[0].startswith("Site:") else ""
+            if site:
+                sites[site] = sites.get(site, 0) + 1
+        elif state in ("failed", "expired"):
+            failed += 1
+    delays.sort()
+    median_s = statistics.median(delays) if delays else None
+    p95_s = delays[min(len(delays) - 1, int(0.95 * (len(delays) - 1)))] if delays else None
+    top_site = max(sites.items(), key=lambda item: item[1]) if sites else ("", 0)
+    return {
+        "sent": sent,
+        "failed": failed,
+        "median_s": median_s,
+        "p95_s": p95_s,
+        "top_site": top_site[0],
+        "top_site_count": top_site[1],
+    }
+
+
+def read_cart_summary(path: Path) -> Dict[str, Any]:
+    """24h cart count, latest job and persisted session problem from `hermes.db`."""
+    since = time.time() - 86400
+    added_rows = _read(
+        path,
+        "SELECT count(*) FROM cart_jobs WHERE state IN ('succeeded','partial') AND updated >= ?",
+        (since,),
+    )
+    added_24h = int(added_rows[0][0]) if added_rows else 0
+    last_rows = _read(
+        path,
+        "SELECT state, error, updated FROM cart_jobs ORDER BY updated DESC LIMIT 1",
+    )
+    meta_rows = _read(path, "SELECT payload FROM snapshots WHERE name = 'cart_session_problem'")
+    session_problem = str(meta_rows[0][0] or "") if meta_rows else ""
+    last_job = None
+    if last_rows:
+        last_job = {"state": last_rows[0][0], "error": last_rows[0][1] or "", "updated": last_rows[0][2]}
+    return {"added_24h": added_24h, "last_job": last_job, "session_problem": session_problem}
+
+
+def read_system_snapshot(path: Path) -> Dict[str, Any]:
+    """Latest Pi CPU/RAM sample, DB file size and total stored price points."""
+    load_rows = _read(
+        path,
+        "SELECT cpu_percent, memory_mb FROM reads WHERE cpu_percent IS NOT NULL OR memory_mb IS NOT NULL "
+        "ORDER BY rowid DESC LIMIT 1",
+    )
+    price_rows = _read(path, "SELECT count(*) FROM prices")
+    db_bytes = Path(path).stat().st_size if Path(path).exists() else 0
+    cpu = load_rows[0][0] if load_rows else None
+    mem = load_rows[0][1] if load_rows else None
+    return {
+        "load": SystemLoad(cpu, mem),
+        "price_count": int(price_rows[0][0]) if price_rows else 0,
+        "db_bytes": db_bytes,
+    }
+
+
+def read_stats_rollup(path: Path, since: datetime, gap_lookback: datetime, max_gap_seconds: float) -> Dict[str, Any]:
+    """Fast SQLite-side aggregation for 24h / 7d / 30d statistics pages."""
+    since_iso = _at(since)
+    lookback_iso = _at(gap_lookback)
+    outage_rows = _read(
+        path,
+        "SELECT count(*) FROM reads WHERE at >= ? AND outcome = 'network_unavailable'",
+        (since_iso,),
+    )
+    outage_count = int(outage_rows[0][0]) if outage_rows else 0
+
+    site_rows = _read(
+        path,
+        "SELECT site, outcome, count(*), max(at), avg(CASE WHEN outcome IN ('ok','empty','stock') THEN duration_ms END) "
+        "FROM reads WHERE at >= ? AND outcome NOT IN ('interrupted','network_unavailable') GROUP BY site, outcome",
+        (since_iso,),
+    )
+    hourly_rows = _read(
+        path,
+        "SELECT substr(at, 1, 13), count(*), "
+        "sum(CASE WHEN outcome NOT IN ('ok','empty','stock') THEN 1 ELSE 0 END) "
+        "FROM reads WHERE at >= ? AND outcome NOT IN ('interrupted','network_unavailable') GROUP BY substr(at, 1, 13)",
+        (lookback_iso,),
+    )
+    gap_rows = _read(
+        path,
+        "SELECT site, at, (julianday(at) - julianday(prev_at)) * 86400.0 AS gap_sec FROM ("
+        "SELECT site, at, LAG(at) OVER (PARTITION BY watch_key ORDER BY at) AS prev_at "
+        "FROM reads WHERE at >= ? AND watch_key != '' AND priority IN ('1m','cycle','high') "
+        "AND outcome NOT IN ('interrupted','network_unavailable')"
+        ") WHERE prev_at IS NOT NULL AND (julianday(at) - julianday(prev_at)) * 86400.0 BETWEEN 0 AND ?",
+        (lookback_iso, max_gap_seconds),
+    )
+    failure_rows = _read_packed(
+        path,
+        "at, site, outcome, duration_ms, watch_key, priority, detail, cpu_percent, memory_mb, id",
+        "SELECT at, site, outcome, duration_ms, watch_key, priority, detail, cpu_percent, memory_mb, rowid AS id "
+        "FROM reads WHERE at >= ? AND outcome NOT IN ('ok','empty','stock','interrupted','network_unavailable')",
+        (since_iso,),
+    )
+    failure_rows.sort(key=lambda row: (row[0], row[9]))
+    failures = [
+        Read(_fast_local_dt(at), site, outcome, int(ms), key, priority, detail or "", SystemLoad(cpu, memory))
+        for at, site, outcome, ms, key, priority, detail, cpu, memory, _id in failure_rows
+    ]
+    return {
+        "outage_count": outage_count,
+        "site_rows": site_rows,
+        "hourly_rows": hourly_rows,
+        "gap_rows": gap_rows,
+        "failures": failures,
+    }
+
+

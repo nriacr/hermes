@@ -100,3 +100,15 @@ html:has(body.ov) { overflow-y:scroll; scrollbar-gutter:stable; } .ov-panes { mi
 @media (prefers-reduced-motion:reduce) { .ov-spot, body.ov::before, body.ov::after, .ov-pulse::after { animation:none !important; } .ov-logo-shine { display:none; } body.ov * { animation-duration:.01s !important; animation-delay:0s !important; animation-iteration-count:1 !important; } }
 .ov-legend { color:var(--c); }
 .ov .priority-10s, .ov .priority-15s, .ov .priority-20s, .ov .priority-30s, .ov .priority-45s, .ov .priority-1m { --priority-color:#ffffff; } .ov .priority-3m { --priority-color:#f2f2f6; } .ov .priority-5m { --priority-color:#e6e6ee; } .ov .priority-15m { --priority-color:#cfcfda; } .ov .priority-30m { --priority-color:#b9b9c8; } .ov .priority-60m { --priority-color:#a2a2b4; } .ov .priority-3h { --priority-color:#8c8ca0; } .ov .priority-6h { --priority-color:#76768c; } .ov .priority-12h { --priority-color:#606078; }
+.ov-tools-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin:-4px 0 16px; }
+.ov-search { flex:1 1 200px; max-width:290px; min-height:36px; padding:0 13px; border-radius:99px; border:1px solid var(--edge); background:var(--glass); color:var(--ink); font:13px var(--body); }
+.ov-search::placeholder { color:var(--faint); }
+.ov-sort-group { display:flex; flex-wrap:wrap; gap:6px; }
+.ov-sort-btn { min-height:34px; padding:0 12px; border-radius:99px; border:1px solid var(--edge); background:var(--glass); color:var(--mute); font:600 12px var(--display); cursor:pointer; }
+.ov-sort-btn[aria-pressed='true'] { background:var(--glass2); color:var(--ink); border-color:rgba(255,255,255,.28); }
+.ov-stock-bell { display:inline-flex; align-items:center; gap:4px; margin-left:6px; padding:1px 8px; border-radius:99px; background:rgba(134,223,183,.12); border:1px solid rgba(134,223,183,.28); color:#86dfb7; font:600 11px var(--display); }
+.ov-tg-status { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; padding:10px 14px; border-radius:14px; background:var(--glass); border:1px solid var(--edge); font-size:12.5px; color:var(--mute); }
+.ov-tg-status b { color:var(--ink); }
+.ov-sheet-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--edge); }
+.ov-sheet-actions .button { min-height:36px; padding:0 12px; border-radius:11px; font-size:12.5px; text-decoration:none; }
+.ov-detail-status { font-size:12px; color:var(--mute); margin-left:auto; }

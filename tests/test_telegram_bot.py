@@ -456,5 +456,36 @@ class BotTransportTests(unittest.IsolatedAsyncioTestCase):
         client.disconnect.assert_awaited_once()
 
 
+class BotPaket4Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_check_now_button_and_firsatlar_dusenler_commands(self):
+        cards = [{"id": "c1", "name": "Dyson", "target_price": 22000, "url_1": "https://www.hepsiburada.com/dyson-p-1", "active": True}]
+        summary_payload = {"rows": [{"tracking_id": "c1", "product_url": "https://www.hepsiburada.com/dyson-p-1",
+                                     "product_title": "Dyson", "price": "21.499 TL"}]}
+        _text, buttons = bot._card_detail_view(cards[0], summary_payload, 0)
+        flat = [btn.text for row in buttons for btn in row]
+        self.assertIn("⚡ Şimdi kontrol et", flat)
+
+        check_calls = []
+        client = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock())
+        conv = bot.Conversation(client, owner_id=7, check_card_now=lambda cid: (check_calls.append(cid) or True, "Sıraya alındı"))
+        token = bot._card_token("c1")
+        cb_event = SimpleNamespace(sender_id=7, chat_id=7, is_private=True, data=f"m:r:{token}:0".encode(),
+                                   message_id=99, answer=AsyncMock())
+        with (patch.object(bot, "_load_cards", return_value=cards),
+              patch.object(bot, "_load_summary", return_value=summary_payload)):
+            await conv.callback(cb_event)
+        self.assertEqual(check_calls, ["c1"])
+        self.assertIn("Sıraya alındı", client.edit_message.call_args.args[2])
+
+        msg_firsat = SimpleNamespace(sender_id=7, chat_id=7, is_private=True, raw_text="/firsatlar", reply=AsyncMock())
+        msg_dusen = SimpleNamespace(sender_id=7, chat_id=7, is_private=True, raw_text="/dusenler", reply=AsyncMock())
+        with (patch.object(bot, "_recent_deals_text", return_value="Hermes · Son 7 günün fırsatları (1):"),
+              patch.object(bot, "_top_drops_text", return_value="Hermes · Şu an düşüşteki ürünler (1):")):
+            await conv.message(msg_firsat)
+            await conv.message(msg_dusen)
+        self.assertIn("fırsatları", msg_firsat.reply.call_args.args[0])
+        self.assertIn("düşüşteki", msg_dusen.reply.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()

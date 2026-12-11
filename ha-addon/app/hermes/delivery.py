@@ -88,7 +88,7 @@ class DeliveryQueue:
         at = parse_iso_datetime(checked)
         if not at or time.time() - at.timestamp() > MAX_OPPORTUNITY_AGE:
             return False
-        if payload.get("stock_return") or payload.get("smart_drop"):
+        if payload.get("stock_return") or payload.get("smart_drop") or payload.get("near_target") or payload.get("return_guard"):
             return True
         try:
             return Decimal(str(payload["price"])) <= Decimal(str(payload["target"]))

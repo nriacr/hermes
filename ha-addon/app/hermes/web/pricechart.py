@@ -8,7 +8,7 @@ which stores a price only when it changes, so lines are drawn as steps.
 import json
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..history import read_prices_by_key, read_targets_by_card
 from ..utils import parse_bool
@@ -130,34 +130,44 @@ def sparkline(points: List[Point], size: Tuple[int, int] = TILE_SIZE) -> str:
 
 
 def _thousands(value: float) -> str:
+    if abs(value) < 1000:
+        return f"{round(value)} TL"
     return f"{value / 1000:.1f}".replace(".", ",") + "K"
 
 
 PAIR_COLORS = {"Yeni": "currentColor", "Depo": "#ffd35c"}
 
 
-def partner_legend(names: Tuple[str, str]) -> str:
-    """Which line is which when the new offer and the Depo offer share one chart."""
+def partner_legend(names: Tuple[str, str], partner_color: str = "#ffd35c") -> str:
+    """Which line is which when the new offer and the Depo (or other store) offer share one chart."""
+    colors = ("currentColor", partner_color or "#ffd35c")
     return "<div class='ov-legend'>" + "".join(
-        f"<span><i class='ov-sw' style='background:{PAIR_COLORS[name]}'></i>{name}</span>" for name in names) + "</div>"
+        f"<span><i class='ov-sw' style='background:{colors[i]}'></i>{name}</span>" for i, name in enumerate(names)) + "</div>"
 
 
 def detail_chart(points: List[Point], target: float, other: List[Point] = (),
-                 names: Tuple[str, str] = ("Yeni", "Depo"), targets: List[Point] = (), until: datetime = None) -> str:
+                 names: Tuple[str, str] = ("Yeni", "Depo"), targets: List[Point] = (), until: datetime = None,
+                 avg_90d: Optional[float] = None, all_time_low: Optional[Point] = None,
+                 smart_threshold: Optional[float] = None, partner_color: Optional[str] = None) -> str:
     """The detail sheet chart: price steps, the target line and the first and last day.
 
     `until` (the last check) extends the lines flat past the last stored change, so an unchanged price still reaches today.
 
-    With `other` the second offer of the product (Depo next to new, or the reverse) is a separate amber line."""
+    With `other` the second offer of the product (Depo next to new, or another store) is a separate line."""
     other = list(other)
-    own_color = PAIR_COLORS[names[0]] if other else "currentColor"
-    other_color = PAIR_COLORS[names[1]]
+    own_color = PAIR_COLORS.get(names[0], "currentColor") if other else "currentColor"
+    other_color = partner_color or PAIR_COLORS.get(names[1], "#ffd35c")
     pad = CHART_PAD
     begin = min([points[0][0]] + [moment for moment, _ in other[:1]])
     finish = max([points[-1][0]] + [moment for moment, _ in other[-1:]] + ([until] if until else []))
     goal = target_series(list(targets), target, begin, finish)
+    extra_vals = [value for _, value in goal]
+    if avg_90d is not None:
+        extra_vals.append(avg_90d)
+    if smart_threshold is not None:
+        extra_vals.append(smart_threshold)
     x, y, low, high = _scales(points, pad["left"], CHART_WIDTH - pad["right"], pad["top"], CHART_HEIGHT - pad["bottom"],
-                              [value for _, value in goal], headroom=0.14, also=other, until=finish)
+                              extra_vals, headroom=0.14, also=other, until=finish)
     floor = CHART_HEIGHT - pad["bottom"]
     grid = "".join(
         f"<line x1='{pad['left']}' x2='{CHART_WIDTH - pad['right']}' y1='{y(level):.1f}' y2='{y(level):.1f}' stroke='rgba(255,255,255,.07)'/>"
@@ -188,6 +198,19 @@ def detail_chart(points: List[Point], target: float, other: List[Point] = (),
         labels = (f"<text x='{x(first):.1f}' y='{CHART_HEIGHT - 7}' font-size='11' fill='#9a95b8'>{_day(first, short)}</text>"
                   f"<text x='{x(last):.1f}' y='{CHART_HEIGHT - 7}' text-anchor='end' font-size='11' fill='#9a95b8'>{_day(last, short)}</text>")
     goal_path = _steps(goal, x, y) if len(goal) > 1 else f"M{x(begin):.1f} {y(target):.1f}"
+    extras_svg = ""
+    if avg_90d is not None:
+        ay = y(avg_90d)
+        extras_svg += (f"<line x1='{pad['left']}' x2='{CHART_WIDTH - pad['right']}' y1='{ay:.1f}' y2='{ay:.1f}' "
+                       "stroke='#ffd07a' stroke-opacity='.45' stroke-dasharray='3 4' stroke-width='1.3'/>")
+    if smart_threshold is not None:
+        sy = y(smart_threshold)
+        extras_svg += (f"<line x1='{pad['left']}' x2='{CHART_WIDTH - pad['right']}' y1='{sy:.1f}' y2='{sy:.1f}' "
+                       "stroke='#7be0ff' stroke-opacity='.45' stroke-dasharray='4 4' stroke-width='1.3'/>")
+    low_dot = ""
+    if all_time_low is not None and begin <= all_time_low[0] <= finish:
+        low_dot = (f"<circle class='ov-fade' cx='{x(all_time_low[0]):.1f}' cy='{y(all_time_low[1]):.1f}' r='5.5' "
+                   "fill='#86dfb7' stroke='#0a0814' stroke-width='2'><title>Tüm zamanların en düşüğü</title></circle>")
     # Each stored change as [x, y, epoch seconds, price]: the page script answers "what was the price then" on hover.
     # The time axis as [x first, epoch first, x last, epoch last]: hover dates run to the last check, not the last change.
     span = json.dumps([round(x(first), 1), int(first.timestamp()), round(x(last), 1), int(last.timestamp())])
@@ -195,10 +218,10 @@ def detail_chart(points: List[Point], target: float, other: List[Point] = (),
     return (
         f"<svg class='ov-chart' viewBox='0 0 {CHART_WIDTH} {CHART_HEIGHT}' role='img' aria-label='Fiyat geçmişi' "
         f"data-points='{hover}'{partner_hover} data-span='{span}' data-top='{pad['top']}' data-bottom='{floor}'>"
-        f"{grid}<path d='{goal_path}' fill='none' stroke='#f4f2ff' stroke-opacity='.8' stroke-dasharray='6 5' stroke-width='1.5'/>"
+        f"{grid}{extras_svg}<path d='{goal_path}' fill='none' stroke='#f4f2ff' stroke-opacity='.8' stroke-dasharray='6 5' stroke-width='1.5'/>"
         f"<path class='ov-fade' d='{area}' fill='{own_color}' fill-opacity='.22'/>"
         f"<path class='ov-draw' pathLength='1' d='{steps}' fill='none' stroke='{own_color}' stroke-width='3' "
-        f"stroke-linejoin='round' stroke-linecap='round'/>{dots}{partner}{labels}"
+        f"stroke-linejoin='round' stroke-linecap='round'/>{dots}{low_dot}{partner}{labels}"
         "<line class='ov-cross' x1='0' x2='0' stroke='rgba(255,255,255,.35)' stroke-dasharray='3 3' opacity='0'/>"
         "<circle class='ov-cross-dot' r='6' fill='currentColor' stroke='#fff' stroke-width='2' opacity='0'/></svg>"
     )
@@ -218,24 +241,27 @@ def window_points(points: List[Point], now: datetime, days: int) -> List[Point]:
 
 
 def ranged_chart(points: List[Point], target: float, now: datetime, other: List[Point] = (),
-                 names: Tuple[str, str] = ("Yeni", "Depo"), targets: List[Point] = ()) -> str:
+                 names: Tuple[str, str] = ("Yeni", "Depo"), targets: List[Point] = (),
+                 avg_90d: Optional[float] = None, all_time_low: Optional[Point] = None,
+                 smart_threshold: Optional[float] = None, partner_color: Optional[str] = None) -> str:
     """The detail chart with a 7/30/90-day/all switch; only windows shorter than the history are offered.
 
     `other` is the product's second offer (see `detail_chart`), `names` the labels of (this line, that line)."""
     other = list(other)
-    legend = partner_legend(names) if other else ""
+    legend = partner_legend(names, partner_color or "#ffd35c") if other else ""
     start = min([points[0][0]] + [moment for moment, _ in other[:1]]) if points else None
     end = max([now, points[-1][0]] + [moment for moment, _ in other[-1:]]) if points else None
     span = (end - start).days if points else 0
     options = [("24 saat" if days == 1 else f"{days} gün", str(days), window_points(points, now, days)) for days in RANGE_DAYS if days < span]
     if not options:
-        return legend + detail_chart(points, target, other, names, targets, now)
+        return legend + detail_chart(points, target, other, names, targets, now, avg_90d=avg_90d,
+                                     all_time_low=all_time_low, smart_threshold=smart_threshold, partner_color=partner_color)
     options.append(("Tümü", "all", points))
     default = "all" if span <= RANGE_DAYS[-1] else str(RANGE_DAYS[-1])
     buttons = "".join(f"<button type='button' class='ov-range' data-range='{key}' aria-pressed='{str(key == default).lower()}'>{label}</button>"
                       for label, key, _ in options)
     charts = "".join(f"<div class='ov-chartwrap' data-range-pane='{key}'{'' if key == default else ' hidden'}>"
-                     f"{detail_chart(chosen if chosen else points, target, _other_window(other, now, key), names, targets, now)}</div>"
+                     f"{detail_chart(chosen if chosen else points, target, _other_window(other, now, key), names, targets, now, avg_90d=avg_90d, all_time_low=all_time_low, smart_threshold=smart_threshold, partner_color=partner_color)}</div>"
                      for _, key, chosen in options)
     return f"<div class='ov-ranges' role='group' aria-label='Zaman aralığı'>{buttons}</div>{legend}{charts}"
 

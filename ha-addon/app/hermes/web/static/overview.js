@@ -1,5 +1,5 @@
 (() => {
-  const state = { tab: 'watch', filter: 'all' };
+  const state = { tab: 'watch', filter: 'all', search: '', sort: 'default' };
   const modal = document.getElementById('ov-modal');
   const sheet = document.getElementById('ov-sheet');
   const region = document.getElementById('live-region');
@@ -12,19 +12,40 @@
     region.querySelectorAll('.ov-tabs').forEach((bar) => bar.style.setProperty('--i', String([...bar.querySelectorAll('[data-tab]')].findIndex((tab) => tab.dataset.tab === state.tab))));
     region.querySelectorAll('[data-pane]').forEach((pane) => { pane.hidden = pane.dataset.pane !== state.tab; });
     region.querySelectorAll('[data-filter]').forEach((chip) => chip.setAttribute('aria-pressed', String(chip.dataset.filter === state.filter)));
+    region.querySelectorAll('[data-watch-sort]').forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.watchSort === state.sort)));
+    const searchInput = region.querySelector('[data-watch-search]');
+    if (searchInput && searchInput.value !== state.search) searchInput.value = state.search;
+    const query = state.search.trim().toLowerCase();
+    const customView = Boolean(query) || state.sort !== 'default';
     // The list opens with a row of the biggest falls and a row of the biggest rises of the chosen site, each offer
     // once; those cards leave the rest of the list.
     const used = new Set();
     ['fall', 'rise'].forEach((kind) => {
       let count = 0;
       region.querySelectorAll(`.ov-mv[data-mv="${kind}"]`).forEach((tile) => {
-        const show = count < 3 && (state.filter === 'all' || tile.dataset.site === state.filter) && !used.has(tile.dataset.k);
+        const show = !customView && count < 3 && (state.filter === 'all' || tile.dataset.site === state.filter) && !used.has(tile.dataset.k);
         tile.hidden = !show;
         if (show) { count += 1; used.add(tile.dataset.k); }
       });
       region.querySelectorAll(`[data-mv-head="${kind}"]`).forEach((head) => { head.hidden = count === 0; });
     });
-    region.querySelectorAll('.ov-tile:not(.ov-mv)').forEach((tile) => { tile.hidden = (state.filter !== 'all' && tile.dataset.site !== state.filter) || used.has(tile.dataset.k); });
+    region.querySelectorAll('.ov-tile:not(.ov-mv)').forEach((tile) => {
+      const siteOk = state.filter === 'all' || tile.dataset.site === state.filter;
+      const textOk = !query || (tile.textContent || '').toLowerCase().includes(query);
+      tile.hidden = !siteOk || !textOk || (!customView && used.has(tile.dataset.k));
+    });
+    if (state.sort !== 'default') {
+      region.querySelectorAll('.ov-list').forEach((list) => {
+        const tiles = [...list.querySelectorAll(':scope > .ov-tile:not(.ov-mv)')];
+        if (tiles.length < 2) return;
+        tiles.sort((a, b) => {
+          if (state.sort === 'closest') return parseFloat(a.dataset.gap || '0') - parseFloat(b.dataset.gap || '0');
+          if (state.sort === 'drop') return parseFloat(b.dataset.drop || '0') - parseFloat(a.dataset.drop || '0');
+          return parseInt(a.dataset.order || '0', 10) - parseInt(b.dataset.order || '0', 10);
+        });
+        tiles.forEach((tile) => list.appendChild(tile));
+      });
+    }
     region.querySelectorAll('.ov-group').forEach((group) => { group.hidden = !group.querySelector('.ov-tile:not([hidden])'); });
   };
   const close = () => { modal.hidden = true; sheet.innerHTML = ''; document.documentElement.style.overflow = ''; };
@@ -60,7 +81,22 @@
       sheet.querySelectorAll('[data-range-pane]').forEach((pane) => { pane.hidden = pane.dataset.rangePane !== range.dataset.range; });
       return;
     }
+    const checkBtn = target.closest('#ov-sheet [data-detail-check-now]');
+    if (checkBtn) {
+      const status = sheet.querySelector('[data-detail-status]');
+      checkBtn.disabled = true;
+      if (status) status.textContent = 'Kontrol sırasına alınıyor...';
+      const body = new URLSearchParams({ card_id: checkBtn.dataset.detailCheckNow || '', ajax: '1', csrf_token: checkBtn.dataset.csrf || '' });
+      fetch(checkBtn.dataset.checkUrl || 'settings/check-card', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body })
+        .then((res) => res.json().then((data) => ({ ok: res.ok && data.ok, message: data.message })))
+        .then((res) => { if (status) status.textContent = res.message || (res.ok ? 'Sıraya alındı.' : 'Kontrol başlatılamadı.'); })
+        .catch(() => { if (status) status.textContent = 'Kontrol isteği gönderilemedi.'; })
+        .finally(() => { checkBtn.disabled = false; });
+      return;
+    }
     if (target.closest('#ov-sheet')) return;
+    const sortBtn = target.closest('[data-watch-sort]');
+    if (sortBtn) { state.sort = sortBtn.dataset.watchSort || 'default'; return apply(); }
     const tab = target.closest('[data-tab]');
     if (tab) {
       // While the row is pinned, a new tab starts at its own top instead of mid-list.
@@ -77,6 +113,12 @@
     if (chip) { state.filter = chip.dataset.filter; return apply(); }
     const card = target.closest('[data-open]');
     if (card && !target.closest('a')) open(card);
+  });
+  region.addEventListener('input', (event) => {
+    const search = event.target.closest && event.target.closest('[data-watch-search]');
+    if (!search) return;
+    state.search = search.value || '';
+    apply();
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !modal.hidden) close();

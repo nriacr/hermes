@@ -82,3 +82,12 @@ body.ov.settings-page .button[data-check-link]:disabled { opacity:1; } .settings
 .settings-page .backup-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .settings-page .card-import-form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .settings-page .card-import-form input[type='file'] { font-size:13px; color:var(--mute); max-width:240px; }
+.settings-page .watch-price-pill { margin-left:8px; margin-right:8px; font:600 12px var(--display); color:var(--mute); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.settings-page .watch-price-pill b { color:var(--text); }
+.settings-page .status-filter { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+.settings-page .status-filter button { min-height:32px; padding:0 11px; border-radius:99px; border:1px solid var(--edge); background:rgba(255,255,255,.04); color:var(--mute); font:600 12px var(--display); cursor:pointer; }
+.settings-page .status-filter button[aria-pressed='true'] { background:rgba(255,255,255,.14); color:var(--text); border-color:rgba(255,255,255,.28); }
+.settings-page .pct-row { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:6px; margin-top:-4px; }
+.settings-page .pct-btn { min-height:30px; padding:0 10px; border-radius:99px; border:1px solid var(--edge); background:rgba(255,255,255,.06); color:var(--text); font:600 12px var(--display); cursor:pointer; }
+.settings-page .pct-btn:hover { border-color:rgba(255,255,255,.3); }
+.settings-page .archive-panel { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:end; gap:10px 16px; padding-top:8px; border-top:1px solid rgba(255,255,255,.08); }

@@ -21,3 +21,4 @@ body.ov { --ok:#b6ff3b; --warn:#ffc857; --head:rgba(255,255,255,.07); }
 .ov .spell-title { font:700 13px var(--display); letter-spacing:.14em; text-transform:uppercase; color:var(--mute); }
 .ov .statistics-empty { color:var(--mute); }
 .ov .health-partial { background:#bc9ce6; }
+.ov .site-cooldown { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:99px; background:rgba(255,200,87,.14); border:1px solid rgba(255,200,87,.35); color:#ffd07a; font:600 11px var(--display); vertical-align:middle; }

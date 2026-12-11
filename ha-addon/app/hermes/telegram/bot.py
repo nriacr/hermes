@@ -206,17 +206,55 @@ def _card_detail_view(card: dict, summary_payload: dict, page: int, note: str = 
     second_row = [Button.inline("⏸️ Duraklat" if active else "▶️ Devam ettir", f"m:t:{token}:{page}".encode())]
     if site != SITE_TOGG:
         second_row.append(Button.inline("🔇 Sessize al" if not silent else "🔊 Sesi aç", f"m:s:{token}:{page}".encode()))
-    buttons = [
+    buttons = []
+    if active:
+        buttons.append([Button.inline("⚡ Şimdi kontrol et", f"m:r:{token}:{page}".encode())])
+    buttons.extend([
         [Button.inline("🎯 Hedef fiyat değiştir", f"m:p:{token}:{page}".encode())],
         second_row,
         [Button.inline("← Listeye dön", f"m:l:{page}".encode())],
-    ]
+    ])
     return "\n".join(lines), buttons
 
 
+def _recent_deals_text(days: int = 7, limit: int = 10) -> str:
+    from datetime import timedelta
+    from ..web.opportunities import KIND_LABELS, read_sent
+    cutoff = local_now() - timedelta(days=days)
+    items = [item for item in read_sent(limit=limit * 2) if item.sent_at >= cutoff][:limit]
+    if not items:
+        return "Hermes: Son 7 günde gönderilmiş fırsat bildirimi yok."
+    lines = [f"Hermes · Son {days} günün fırsatları ({len(items)}):"]
+    for item in items:
+        price_str = format_tl(item.price, with_currency=True) if item.price is not None else "-"
+        kind_str = KIND_LABELS.get(item.kind, "Fırsat")
+        lines.append(f"• {item.sent_at.strftime('%d.%m %H:%M')} · {item.site or '-'}: {_shorten(item.product, 34)} — {price_str} ({kind_str})")
+    return "\n".join(lines)
+
+
+def _top_drops_text(limit: int = 5) -> str:
+    summary_payload = _load_summary()
+    rows = summary_payload.get("rows") if isinstance(summary_payload, dict) else []
+    if not isinstance(rows, list) or not rows:
+        return "Hermes: Şu an özet fiyat tablosu boş."
+    from ..constants import STATE_PATH
+    from ..web.dashboard import build_offers, mover_columns
+    state = load_json(STATE_PATH, {})
+    offers = build_offers([r for r in rows if isinstance(r, dict)], state if isinstance(state, dict) else {})
+    falls = dict(mover_columns(offers)).get("fall", [])[:limit]
+    if not falls:
+        return "Hermes: Şu an belirgin düşüşte ürün yok."
+    lines = [f"Hermes · Şu an düşüşteki ürünler ({len(falls)}):"]
+    for offer, pct in falls:
+        pct_text = f"{abs(pct):.1f}".replace(".", ",")
+        lines.append(f"• {offer.seller}: {_shorten(offer.title, 34)} — {format_tl(offer.price, with_currency=True)} (▼ %{pct_text})")
+    return "\n".join(lines)
+
+
 class Conversation:
-    def __init__(self, client, owner_id, providers=None, state_path=STATE_PATH):
+    def __init__(self, client, owner_id, providers=None, state_path=STATE_PATH, check_card_now=None):
         self.client, self.owner_id, self.providers, self.state_path = client, owner_id, providers, state_path
+        self.check_card_now = check_card_now
         self.lock = asyncio.Lock()
         self._inspect_seq = 0
 
@@ -347,7 +385,13 @@ class Conversation:
         if command in {"/start", "/help"}:
             await event.reply("Hermes: Ürün bağlantısını buraya paylaşarak yeni kart ekleyebilirsin. "
                               "Renk ve bedeni çoklu (veya Tümü), hedef fiyatı tekli seçebilirsin.\n"
-                              "Mevcut kartlarını yönetmek için /list yazabilirsin.")
+                              "Komutlar: /list (kartları yönet), /firsatlar (son 7 gün), /dusenler (düşüşteki ürünler).")
+            return
+        if command in {"/firsatlar", "/deals"}:
+            await event.reply(await asyncio.to_thread(_recent_deals_text))
+            return
+        if command in {"/dusenler", "/drops"}:
+            await event.reply(await asyncio.to_thread(_top_drops_text))
             return
         if command in {"/list", "/kartlar"}:
             cards, summary_payload = await asyncio.gather(
@@ -459,6 +503,15 @@ class Conversation:
         if action == "c":
             body, buttons = _card_detail_view(card, summary_payload, page)
             await event.answer()
+            await self._edit_management_message(event, body, buttons)
+            return
+        if action == "r":
+            if not callable(self.check_card_now):
+                await event.answer("Anlık kontrol şu an kullanılamıyor.", alert=True)
+                return
+            ok, msg = await asyncio.to_thread(self.check_card_now, card["id"])
+            body, buttons = _card_detail_view(card, summary_payload, page, ("⚡ " if ok else "❌ ") + msg)
+            await event.answer(msg[:180], alert=not ok)
             await self._edit_management_message(event, body, buttons)
             return
         if action == "t":
@@ -610,14 +663,14 @@ class Conversation:
                     raise
 
 
-async def run_bot(config, owner_id, providers=None):
+async def run_bot(config, owner_id, providers=None, check_card_now=None):
     """Use an independent bot session; owner identity comes from the existing user login."""
     while True:
         client = TelegramClient(MemorySession(), config.api_id, config.api_hash)
         try:
             await client.start(bot_token=config.bot_token)
             me = await client.get_me()
-            conversation = Conversation(client, owner_id, providers)
+            conversation = Conversation(client, owner_id, providers, check_card_now=check_card_now)
 
             async def on_message(event):
                 try:

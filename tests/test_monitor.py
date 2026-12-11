@@ -1500,6 +1500,49 @@ class PanelCommandTests(CycleTestCase):
             service.run()
         self.assertEqual(reads, ["card-777", "card-777"])
 
+    def test_price_context_near_target_quiet_hours_and_return_guard(self):
+        from dataclasses import replace
+        from hermes.history import History
+        from hermes.monitor import results as results_mod
+
+        url = "https://www.trendyol.com/urun-p-888"
+        now = datetime.now(timezone.utc)
+        rule = replace(watch("Ürün", url, target="1000"), near_target_percent=5, tracking_id="c-888")
+        # 1) Seed 10 days of price history at 1400 TL so 90d avg & all-time low context trigger.
+        hist = History.at(self.data.files.database)
+        hist._write("test", [
+            ("INSERT INTO prices VALUES (?,?,?,?,?)", ("k_ctx", "trendyol", "Ürün", "1400", (now - timedelta(days=day)).isoformat()))
+            for day in range(10, 1, -1)
+        ])
+        # Near target (1040 <= 1050) triggers quiet pre-alert.
+        with patch.object(TrendyolProvider, "read", return_value=[OfferResult("Ürün", Decimal("1040"), url=url)]):
+            self.run_cycle(config([rule]))
+        self.assertEqual(self.titles_sent(), ["Trendyol Hedefe yaklaştı"])
+        self.assertTrue(self.notify.send.call_args.kwargs.get("quiet"))
+
+        # Target hit carries 90d context & global quiet hours forces quiet=True.
+        cfg = config([rule])
+        cfg.quiet_hours_enabled = True
+        cfg.quiet_hours_start = "00:00"
+        cfg.quiet_hours_end = "23:59"
+        with (patch.object(TrendyolProvider, "read", return_value=[OfferResult("Ürün", Decimal("900"), url=url)]),
+              patch.object(results_mod, "local_now", return_value=datetime(2026, 12, 11, 12, 0).astimezone())):
+            self.run_later(cfg, seconds=61)
+        self.assertEqual(self.titles_sent()[-1], "Trendyol fiyat alarmı")
+        self.assertTrue(self.notify.send.call_args.kwargs.get("quiet"))
+
+        # Archived card with active 14d return guard alerts quietly only below purchased_price.
+        guard_rule = replace(
+            watch("Alınan", url, target="1000"),
+            archived=True,
+            purchased_price=Decimal("950"),
+            return_guard_until=(datetime.now().date() + timedelta(days=10)).isoformat(),
+        )
+        with patch.object(TrendyolProvider, "read", return_value=[OfferResult("Alınan", Decimal("890"), url=url)]):
+            self.run_later(config([guard_rule]), seconds=125)
+        self.assertEqual(self.titles_sent()[-1], "Trendyol İade koruması")
+        self.assertTrue(self.notify.send.call_args.kwargs.get("quiet"))
+
 
 if __name__ == "__main__":
     unittest.main()

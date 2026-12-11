@@ -148,6 +148,41 @@ class ResultRecorder:
 
         return offers, entry, True
 
+    def _global_quiet_active(self) -> bool:
+        cfg = self.monitor.config
+        if not getattr(cfg, "quiet_hours_enabled", False):
+            return False
+        start = str(getattr(cfg, "quiet_hours_start", "00:00") or "00:00").strip()
+        end = str(getattr(cfg, "quiet_hours_end", "08:00") or "08:00").strip()
+        if start == end:
+            return False
+        hhmm = local_now().strftime("%H:%M")
+        return (start <= hhmm < end) if start < end else (hhmm >= start or hhmm < end)
+
+    @staticmethod
+    def _cooldown_24h_passed(offer_entry: Dict[str, Any], field: str) -> bool:
+        prev = parse_iso_datetime(offer_entry.get(field))
+        if not prev:
+            return True
+        return (datetime.now(timezone.utc) - prev.astimezone(timezone.utc)).total_seconds() >= 24 * 3600
+
+    def _price_context_note(self, item_key: str, price: Decimal) -> str:
+        """Short 90-day average / all-time-low context for Pushover target alerts."""
+        raw_points = read_prices(self.files.database, item_key)
+        if not raw_points:
+            return ""
+        points = [(dt, float(p)) for dt, p in raw_points]
+        parts: List[str] = []
+        stats90 = window_stats(points, local_now(), days=90)
+        if stats90 is not None and stats90.days >= MIN_HISTORY_DAYS and stats90.average > 0 and float(price) < stats90.average:
+            pct = round((1.0 - float(price) / stats90.average) * 100, 1)
+            if pct >= 1:
+                parts.append(f"90g ortalamasının %{str(pct).replace('.', ',')} altında")
+        all_low = min(p for _, p in points)
+        if float(price) <= all_low:
+            parts.append("Tüm zamanların en düşüğü!")
+        return " · ".join(parts)
+
     def _smart_drop_reason(self, provider: Provider, watch: WatchRule, item_key: str,
                            offer_entry: Dict[str, Any], offer: OfferResult) -> str:
         """Return Turkish alert reason when a non-target-hit price triggers 30d/90d smart drop."""
@@ -223,11 +258,35 @@ class ResultRecorder:
                     is_warehouse=offer.is_warehouse, tracking_id=watch.tracking_id, priority=watch.priority,
                     price_checked_at=price_checked_at,
                 )])
-                wants_target_alert = not replayed and not stock_return_sent and state_ops.should_alert(
-                    offer_entry, offer.price, watch.target_price, offer.is_warehouse)
-                smart_reason = "" if (replayed or stock_return_sent or wants_target_alert) else self._smart_drop_reason(
-                    provider, watch, item_key, offer_entry, offer)
-                wants_alert = wants_target_alert or bool(smart_reason)
+                if watch.archived:
+                    wants_target_alert = False
+                    smart_reason = ""
+                    return_guard_alert = (
+                        not replayed
+                        and watch.purchased_price is not None
+                        and watch.purchased_price > 0
+                        and offer.price < watch.purchased_price
+                        and not state_ops.is_absurd_price(offer_entry, offer.price, watch.purchased_price)
+                        and self._cooldown_24h_passed(offer_entry, "last_return_guard_alert_at")
+                    )
+                    near_target_alert = False
+                else:
+                    return_guard_alert = False
+                    wants_target_alert = not replayed and not stock_return_sent and state_ops.should_alert(
+                        offer_entry, offer.price, watch.target_price, offer.is_warehouse)
+                    smart_reason = "" if (replayed or stock_return_sent or wants_target_alert) else self._smart_drop_reason(
+                        provider, watch, item_key, offer_entry, offer)
+                    near_target_alert = (
+                        not replayed
+                        and not stock_return_sent
+                        and not wants_target_alert
+                        and not smart_reason
+                        and bool(watch.near_target_percent)
+                        and watch.target_price > 0
+                        and watch.target_price < offer.price <= (watch.target_price * Decimal(100 + int(watch.near_target_percent)) / Decimal(100))
+                        and self._cooldown_24h_passed(offer_entry, "last_near_alert_at")
+                    )
+                wants_alert = wants_target_alert or bool(smart_reason) or return_guard_alert or near_target_alert
                 prev_price = state_ops.state_decimal(offer_entry.get("last_price"))
                 is_extreme = (
                     wants_alert
@@ -288,16 +347,31 @@ class ResultRecorder:
 
             alert_queued = wants_alert
             seller_note = f" ({offer.seller})" if offer.seller and (provider.alert_shows_seller or offer.is_warehouse) else ""
-            if smart_reason:
+            if return_guard_alert and watch.purchased_price is not None:
+                diff = watch.purchased_price - offer.price
+                title = f"{seller} İade koruması"
+                message = (f"Site: {seller}\n{display_name}\n"
+                           f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
+                           f"Aldığın fiyat: {format_tl(watch.purchased_price, with_currency=True)} (-{format_tl(diff, with_currency=True)} fark)\n"
+                           f"İade koruması bitiş: {watch.return_guard_until}")
+            elif near_target_alert:
+                gap = offer.price - watch.target_price
+                title = f"{seller} Hedefe yaklaştı"
+                message = (f"Site: {seller}\n{display_name}\n"
+                           f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
+                           f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)} (hedefe {format_tl(gap, with_currency=True)} kaldı)")
+            elif smart_reason:
                 title = f"{seller} Depo akıllı düşüş" if offer.is_warehouse else f"{seller} akıllı düşüş alarmı"
                 message = (f"Site: {seller}\n{display_name}\n"
                            f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
                            f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)}\n"
                            f"Akıllı alarm: {smart_reason}")
             else:
+                context_note = self._price_context_note(item_key, offer.price) if alert_queued else ""
+                context_line = f"\nFiyat bağlamı: {context_note}" if context_note else ""
                 message = (f"Site: {seller}\n{display_name}\n"
                            f"Güncel fiyat: {format_tl(offer.price, with_currency=True)}{seller_note}\n"
-                           f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)}")
+                           f"Hedef fiyat: {format_tl(watch.target_price, with_currency=True)}{context_line}")
                 title = f"{seller} Depo fırsatı" if offer.is_warehouse else f"{seller} fiyat alarmı"
             with self._lock:
                 updated = state_ops.updated_offer_entry(state.get(item_key, offer_entry), offer.price, watch.target_price,
@@ -319,11 +393,15 @@ class ResultRecorder:
                 })
                 if alert_queued:
                     updated["pending_alert_price"] = str(offer.price)
+                    if return_guard_alert:
+                        updated["last_return_guard_alert_at"] = utc_now()
+                    if near_target_alert:
+                        updated["last_near_alert_at"] = utc_now()
                     recorded.alerted_offer_keys.add(item_key)
                 state[item_key] = updated
                 # The cart job commits with its notification, so it exists only when an alert is queued;
                 # its own worker starts at once, in parallel with the Pushover delivery.
-                if alert_queued and not smart_reason and provider.adds_deals_to_cart:
+                if alert_queued and not smart_reason and not return_guard_alert and not near_target_alert and provider.adds_deals_to_cart:
                     cart_payload = provider.cart_payload(watch, offer, matched_url)
                     if cart_payload:
                         cart_payload['appearance'] = offer_entry.get('last_missing_at', '')
@@ -333,6 +411,7 @@ class ResultRecorder:
                 try:
                     # Observation and delivery intent commit together before any network send.
                     if alert_queued:
+                        quiet_alert = watch.silent or return_guard_alert or near_target_alert or self._global_quiet_active()
                         identity = hashlib.sha256(json.dumps([item_key, str(offer.price),
                             offer_entry.get("last_alerted_at"), offer_entry.get("last_missing_at"),
                             state.get("_meta", {}).get("notification_generation")]).encode()).hexdigest()
@@ -340,7 +419,9 @@ class ResultRecorder:
                                    "offer_key": item_key, "price": str(offer.price), "target": str(watch.target_price),
                                    "generation": state.get("_meta", {}).get("notification_generation"),
                                    **({"smart_drop": True} if smart_reason else {}),
-                                   **({"quiet": True} if watch.silent else {}),
+                                   **({"return_guard": True} if return_guard_alert else {}),
+                                   **({"near_target": True} if near_target_alert else {}),
+                                   **({"quiet": True} if quiet_alert else {}),
                                    "opportunity": json.loads(json.dumps([asdict(watch), asdict(offer), display_name, matched_url], default=str))}
                         self.notifier.enqueue(payload, identity, state, price_statements)
                         with self.notifier.db.lock:

@@ -128,7 +128,7 @@ class HomeAssistantBridge:
         return self._post("/services/persistent_notification/dismiss", {
             "notification_id": "hermes_" + identity.replace(":", "_")})
 
-    def publish_opportunity(self, watch: WatchRule, offer: OfferResult, title: str, url: str) -> bool:
+    def publish_opportunity(self, watch: WatchRule, offer: OfferResult, title: str, url: str, alarm_turu: str = "hedef") -> bool:
         return self.fire_event(OPPORTUNITY_EVENT, {
             "site": site_label(watch.site),
             "takip": watch.name or title,
@@ -140,6 +140,8 @@ class HomeAssistantBridge:
             "depo": bool(offer.is_warehouse),
             "satici": offer.seller or "",
             "url": url,
+            "alarm_turu": alarm_turu,
+            "kart_id": watch.tracking_id,
         })
 
     def publish_cycle(self, rows: List[PriceSummaryRow], stock_count: int, state: Dict[str, Any],

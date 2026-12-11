@@ -86,7 +86,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(event, "hermes_firsat")
         self.assertEqual(data, {"site": "Amazon", "takip": "Edifier M60", "urun": "Edifier M60 Siyah", "fiyat": 8787.77,
                                 "fiyat_metni": "8.787 TL", "hedef": 9000.0, "fark": -212.23, "depo": True,
-                                "satici": "Amazon Depo", "url": rule.url})
+                                "satici": "Amazon Depo", "url": rule.url, "alarm_turu": "hedef", "kart_id": ""})
 
     def test_idle_cycles_do_not_flood_home_assistant(self):
         bridge = HomeAssistantBridge(token="secret")

@@ -53,6 +53,9 @@ class CartQueue:
                 log('Sepet kuyruğu bekliyor; mevcut bildirim akışı etkilenmedi.')
                 self.stop.wait(5)
 
+    def _save_session_problem(self, problem: str) -> None:
+        self.db.transaction([("INSERT OR REPLACE INTO snapshots VALUES (?,?)", ("cart_session_problem", problem))])
+
     def check_session(self, now=None):
         """Due session checks, one per site; a problem is announced once, until it clears."""
         now = time.monotonic() if now is None else now
@@ -69,10 +72,12 @@ class CartQueue:
                     self.delivery.send('Amazon oturumu sorunlu', problem + "\nOtomatik sepete ekleme bu sırada çalışmaz.",
                                        CART_URL, 'Sepeti aç', quiet=True)
                 self.session_problem = problem
+                self._save_session_problem(problem)
             else:
                 if self.session_problem:
                     log('Sepet oturum kontrolü: oturum yeniden açık')
                 self.session_problem = ''
+                self._save_session_problem('')
         return True
 
     def _added_today(self):

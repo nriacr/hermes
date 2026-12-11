@@ -30,7 +30,7 @@ class SentOpportunity:
     url: str
     price: Optional[Decimal]
     target: Optional[Decimal]
-    kind: str  # "target", "stock" or "low90"
+    kind: str  # "target", "stock", "low90", "smart_drop", "return_guard", or "near_target"
     offer_key: str = ""
     site: str = ""
     seller: str = ""
@@ -63,7 +63,14 @@ def read_sent(path=DATABASE_PATH, now: Optional[datetime] = None, limit: int = L
             continue
         lines = str(payload.get("message") or "").splitlines()
         product = lines[1] if len(lines) > 1 and lines[0].startswith("Site:") else str(payload.get("title") or "")
-        kind = "low90" if payload.get("kind") == "low90" else "stock" if payload.get("stock_return") else "target"
+        kind = (
+            "smart_drop" if payload.get("smart_drop")
+            else "return_guard" if payload.get("return_guard")
+            else "near_target" if payload.get("near_target")
+            else "low90" if payload.get("kind") == "low90"
+            else "stock" if payload.get("stock_return")
+            else "target"
+        )
         site = lines[0][5:].strip() if lines and lines[0].startswith("Site:") else ""
         opportunity = payload.get("opportunity")
         offer = opportunity[1] if isinstance(opportunity, list) and len(opportunity) > 1 and isinstance(opportunity[1], dict) else {}
@@ -95,7 +102,13 @@ def add_durations(items: List[SentOpportunity], current: Current, path=DATABASE_
         history = points.get(item.offer_key) or []
         if item.price is None or not history:
             continue
-        ceiling = item.target if item.kind != "low90" and item.target is not None and item.target >= item.price else item.price
+        ceiling = (
+            item.price
+            if item.kind in {"low90", "smart_drop", "return_guard"}
+            or item.target is None
+            or item.target < item.price
+            else item.target
+        )
         # The price row of this alert is the latest one at the alert price written before the message was delivered.
         start = next((at for at, price in reversed(history) if price == item.price and at <= item.sent_at), None)
         if start is None:
@@ -133,7 +146,14 @@ def current_prices(summary_path=SUMMARY_PATH) -> Current:
             for row in summary_ops.rows_from_payload(load_json(summary_path, {}))}
 
 
-KIND_LABELS = {"target": "Hedef fiyat", "stock": "Stoğa döndü", "low90": "90 günün dibi"}
+KIND_LABELS = {
+    "target": "Hedef fiyat",
+    "stock": "Stoğa döndü",
+    "low90": "90 günün dibi",
+    "smart_drop": "Akıllı düşüş",
+    "return_guard": "İade koruması",
+    "near_target": "Hedefe yakın",
+}
 
 
 def held_line(item: SentOpportunity) -> Tuple[str, str]:

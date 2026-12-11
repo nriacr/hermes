@@ -334,7 +334,12 @@ class Router:
         if path in LIVE_PARTS:
             # The fragment is shown on a top-level page, so its ingress links are relative to ".".
             page_base = request.base if request.base.startswith("/") else "."
-            html = LIVE_PARTS[path](page_base, request.params)
+            if path == "/live/dashboard":
+                dash_session = self.access.session(request.cookie, request.scope)
+                unlocked = bool(dash_session and dash_session.authenticated)
+                html = dashboard_live_html(page_base, pin_unlocked=unlocked, csrf=dash_session.csrf if unlocked else "")
+            else:
+                html = LIVE_PARTS[path](page_base, request.params)
             # The browser sends the version it shows; an unchanged block is not sent again
             # (keeps refreshes small while nothing changed).
             version = hashlib.sha256(html.encode("utf-8")).hexdigest()[:16]
@@ -345,8 +350,16 @@ class Router:
             cache = "private, max-age=86400" if path == "/manifest.webmanifest" else "public, max-age=86400"
             response.headers["Cache-Control"] = cache
             return response
+        dash_session = self.access.session(request.cookie, request.scope) if path == "/" else None
+        dash_unlocked = bool(dash_session and dash_session.authenticated)
         pages = {
-            "/": lambda: render_dashboard_page(request.base, request.params, self.runtime.config_error),
+            "/": lambda: render_dashboard_page(
+                request.base,
+                request.params,
+                self.runtime.config_error,
+                pin_unlocked=dash_unlocked,
+                csrf=dash_session.csrf if dash_unlocked else "",
+            ),
             "/statistics": lambda: render_statistics_page(request.base, request.params,
                                                             lock_button=render_lock_button(request.base),
                                                             open_http=not request.trusted_ingress and not request.secure),

@@ -15,20 +15,30 @@
     window.location.reload();
   });
 
+  let statusFilter = 'all';
   const refreshWatchList = () => {
     const searchText = normalize(watchSearch?.value.trim());
     document.querySelectorAll('[data-site-group]').forEach((group) => {
       let shown = 0;
       group.querySelectorAll('[data-watch-card]').forEach((card) => {
-        card.hidden = Boolean(searchText) && !normalize(card.dataset.watchSearch).includes(searchText);
+        const textOk = !searchText || normalize(card.dataset.watchSearch).includes(searchText);
+        const statusOk = statusFilter === 'all' || card.dataset.cardStatus === statusFilter;
+        card.hidden = !(textOk && statusOk);
         if (!card.hidden) shown += 1;
       });
       group.hidden = shown === 0;
-      if (searchText) group.open = shown > 0;
+      if (searchText || statusFilter !== 'all') group.open = shown > 0;
     });
     countPicks();
   };
   watchSearch?.addEventListener('input', refreshWatchList);
+  document.querySelectorAll('[data-status-filter] button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      statusFilter = btn.dataset.status || 'all';
+      document.querySelectorAll('[data-status-filter] button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      refreshWatchList();
+    });
+  });
 
   // Prices show thousands separators while typing: 100000 -> 100.000; Turkish kuruş (,00) is dropped.
   document.addEventListener('input', (event) => {
@@ -552,6 +562,19 @@
   const savingTitle = document.getElementById('saving-title');
   const savingMessage = document.getElementById('saving-message');
   document.addEventListener('click', async (event) => {
+    const pctBtn = event.target.closest('[data-target-pct]');
+    if (pctBtn) {
+      const row = pctBtn.closest('[data-pct-row]');
+      const base = parseFloat(row?.dataset.basePrice || '');
+      const pct = parseFloat(pctBtn.dataset.targetPct || '');
+      const input = row?.closest('.watch-fields')?.querySelector("input[name$='target_price']");
+      if (input && Number.isFinite(base) && base > 0 && Number.isFinite(pct)) {
+        input.value = String(Math.round(base * (1 - pct / 100)));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        setDirty(true);
+      }
+      return;
+    }
     const button = event.target.closest('[data-check-card-now]');
     if (!button || !settingsForm?.dataset.checkCardPath) return;
     const cardId = button.dataset.checkCardNow;
@@ -590,6 +613,15 @@
     }
     importForm.submit();
   });
+  if (window.location.hash && window.location.hash.startsWith('#card-')) {
+    const targetCard = document.getElementById(window.location.hash.slice(1));
+    if (targetCard) {
+      const group = targetCard.closest('[data-site-group]');
+      if (group) group.open = true;
+      targetCard.open = true;
+      targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
   settingsForm?.addEventListener('submit', (event) => {
     if (newWatch) {
       const body = newWatch.querySelector('[data-new-body]');
