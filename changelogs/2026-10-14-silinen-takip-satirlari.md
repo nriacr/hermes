@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent ve konu/çalışma kopyası: Claude, `hermes-deleted-watch-work`, dal `claude/deleted-watch-summary`.
-- İnsan talimatı ve kapsamı: Nuri, 14 Ekim 2026: arama kartından silinen ürünlerin sonuçları anasayfada duruyor, düzelt; silince tablo kendiliğinden güncellensin; Hermes elle yeniden başlatılınca farklı sıklıktaki tüm kartlar bir kez taransın. ChatGPT'nin yazdığı bekleyen taslak yerine bu düzeltmenin kullanılması ve "bu düzeltmeyi sen kur" talimatı.
+- İnsan talimatı ve kapsamı: proje sahibi, 14 Ekim 2026: arama kartından silinen ürünlerin sonuçları anasayfada duruyor, düzelt; silince tablo kendiliğinden güncellensin; Hermes elle yeniden başlatılınca farklı sıklıktaki tüm kartlar bir kez taransın. ChatGPT'nin yazdığı bekleyen taslak yerine bu düzeltmenin kullanılması ve "bu düzeltmeyi sen kur" talimatı.
 - Sürüm: 4.2.1 → 4.2.2 (`bin/ha-version`, patch). Temel commit 926ad1f.
 
 ## Amaç ve davranış
@@ -37,5 +37,5 @@
 
 ## Kalan durum
 
-- Silinen ürünlerin tablodan gittiğini Nuri anasayfadan gözle doğrulayacak (sahipsiz satırlar listesi canlıda ayrıca okunamadı).
+- Silinen ürünlerin tablodan gittiğini proje sahibi anasayfadan gözle doğrulayacak (sahipsiz satırlar listesi canlıda ayrıca okunamadı).
 - `hermes-work` klasöründe `AGENTS.md`, `tools/install_rpi.sh`, `tools/rollback_rpi.sh` commitlenmemiş değişiklik olarak duruyor; içerikleri artık main ile aynı. `git checkout -- <3 dosya>` sonra `git pull` yeterli.

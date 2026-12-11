@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent: Claude. Çalışma kopyası: `hermes-work` (main).
-- İnsan talimatı: Nuri, `reports/hermes-metin-onerileri-2026-10-17.md` listesindeki tüm önerileri onayladı ("kur"). K = kaldır, Kı = kısalt, Tut = kalsın; onay pencereleri "… Devam?" şeklinde kısaltıldı.
+- İnsan talimatı: proje sahibi, `reports/hermes-metin-onerileri-2026-10-17.md` listesindeki tüm önerileri onayladı ("kur"). K = kaldır, Kı = kısalt, Tut = kalsın; onay pencereleri "… Devam?" şeklinde kısaltıldı.
 - Tarih ve sürüm: 2026-10-17, 4.19.4 → 4.19.5 (başlangıç commiti 92cafbb). Sürüm `bin/ha-version` ile ayrıldı.
 
 ## Amaç ve davranış
@@ -29,5 +29,5 @@
 ## Veri, yedek ve geri alma
 
 - Kullanıcı verisine etkisi yok (yalnız sayfa metni).
-- Kurulum öncesi adlandırılmış tam HA yedeği: **8c6a7a22** ("Metin sadeleştirme öncesi - 2026-10-17", full, Hermes içerir, 476,83 MB).
+- Kurulum öncesi adlandırılmış tam HA yedeği: **<yedek-kimliği>** ("Metin sadeleştirme öncesi - 2026-10-17", full, Hermes içerir, 476,83 MB).
 - Kod geri alma: `sh tools/prepare_code_rollback.sh 92cafbb` (4.19.4), ardından push ve `tools/install_rpi.sh`. Veri geri yüklemesi gerekmez.

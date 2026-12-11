@@ -1,7 +1,7 @@
 # Hermes 23 Ekim hız ve tutarlılık denetimi
 
 Agent: Claude · Canlı sürüm: 4.20.23 · Ölçüm zamanı: 23.10.2026 14:07 (TSİ)
-Yedek: günlük tam fb7f3635 + ek kısmi ec840e92 (lxml denemesi öncesi)
+Yedek: günlük tam <yedek-kimliği> + ek kısmi <yedek-kimliği> (lxml denemesi öncesi)
 
 ## Kısa sonuç
 

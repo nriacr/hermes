@@ -2,13 +2,13 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal release-u8). İnsan talimatı: Nuri U8'i onayladı, önizlemeyi gördü ve "yayına al" dedi (15 Ekim 2026).
+- Agent: Claude (dal release-u8). İnsan talimatı: proje sahibi U8'i onayladı, önizlemeyi gördü ve "yayına al" dedi (15 Ekim 2026).
 
 ## Amaç ve davranış
 
 - Önce: desteklenmeyen site linki kaydedilir, okuma sırasında günlükte "Desteklenmeyen takip linki atlandı" satırıyla sessizce atlanırdı.
 - Sonra: web/settings.build_watch her linki detect_site_from_url ile denetler; desteklenmeyen host için ValueError (kart bağlamı + site + desteklenen liste). Ayar sayfasında desteklenen site satırı. Mevcut kartta desteklenmeyen link varsa o düzeltilmeden ayarlar kaydedilmez (bilinçli).
-- Dosyalar: web/settings.py, tests/test_web.py, docs/previews/u8-desteklenen-siteler.png, CHANGELOG, config sürümü.
+- Dosyalar: web/settings.py, tests/test_web.py, docs/onizlemeler/u8-desteklenen-siteler.png, CHANGELOG, config sürümü.
 
 ## Test ve doğrulama
 
@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.10.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback ve "Desteklenmeyen takip linki" satırı yok (mevcut kartlarda sorunlu link yok).
+- install_rpi.sh (yedek <yedek-kimliği>): 4.10.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback ve "Desteklenmeyen takip linki" satırı yok (mevcut kartlarda sorunlu link yok).

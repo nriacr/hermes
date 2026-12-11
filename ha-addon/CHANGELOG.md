@@ -145,7 +145,7 @@
 
 ## 4.41.18
 
-- Togg kart ikonu Nuri'nin verdiği Trumore (Togg) uygulama ikonuyla değiştirildi.
+- Togg kart ikonu proje sahibinin verdiği Trumore (Togg) uygulama ikonuyla değiştirildi.
 
 ## 4.41.17
 
@@ -214,7 +214,7 @@
 
 ## 4.41.0
 
-- Site ikonları artık sitelerin iOS uygulama ikonları; Nuri'nin seçtiği görseller Hermes'e gömülü, zemini ve yuvarlak köşeleriyle gösterilir. Togg için sitenin elmas ikonu aynı biçimde hazırlandı. İnternetten ikon çekme ve haftalık güncelleme kaldırıldı, Pillow çıkarıldı.
+- Site ikonları artık sitelerin iOS uygulama ikonları; proje sahibinin seçtiği görseller Hermes'e gömülü, zemini ve yuvarlak köşeleriyle gösterilir. Togg için sitenin elmas ikonu aynı biçimde hazırlandı. İnternetten ikon çekme ve haftalık güncelleme kaldırıldı, Pillow çıkarıldı.
 - Site renkleri logolardan: Amazon kum #F0BE86, Hepsiburada #FF6000, Trendyol #F27A1A, MediaMarkt #DF0000, H&M #E50010, IKEA #FFDB00, Togg #00B5E2, Network açık gri #C9CCD6, Zara beyaz, Beymen Club bej.
 
 ## 4.40.1
@@ -469,7 +469,7 @@
 
 ## 4.24.3
 
-- Bugünkü Hepsiburada Premium değişiklikleri (4.23.3, 4.23.4, 4.24.1) Nuri'nin isteğiyle geri alındı; Hepsiburada okuma 4.23.2 ile aynı.
+- Bugünkü Hepsiburada Premium değişiklikleri (4.23.3, 4.23.4, 4.24.1) proje sahibinin isteğiyle geri alındı; Hepsiburada okuma 4.23.2 ile aynı.
 
 ## 4.24.1
 
@@ -490,7 +490,7 @@
 
 ## 4.23.1
 
-- Otomatik sepet: hız için önce fırsat eklenir, sonra diğer ürünler "Daha sonra kaydet"e taşınır (Nuri: sıra önemsiz, hızlı olan). Aynı ürün sepetteyse önce o taşınır.
+- Otomatik sepet: hız için önce fırsat eklenir, sonra diğer ürünler "Daha sonra kaydet"e taşınır (proje sahibi: sıra önemsiz, hızlı olan). Aynı ürün sepetteyse önce o taşınır.
 
 ## 4.23.0
 
@@ -554,7 +554,7 @@
 
 ## 4.20.17
 
-- HTML okuyucu hızlı lxml'e geçti (yeni bağımlılık lxml 6.0.2; sayfa çözümleme ~1,6 sn → daha kısa). Amazon'un 'bu seçenek hariç' hafızası diske yazılır, yeniden başlatmadan sonra hariç seçenekler tekrar okunmaz. Değişen özet tablosu günlüğe en çok 5 dk'da bir yazılır. Amazon sayfa işleme süresi adım adım günlüğe yazılır (20 sayfada bir). Ek yedek: [kimlik özel kayıtta] (kısmi, Hermes).
+- HTML okuyucu hızlı lxml'e geçti (yeni bağımlılık lxml 6.0.2; sayfa çözümleme ~1,6 sn → daha kısa). Amazon'un 'bu seçenek hariç' hafızası diske yazılır, yeniden başlatmadan sonra hariç seçenekler tekrar okunmaz. Değişen özet tablosu günlüğe en çok 5 dk'da bir yazılır. Amazon sayfa işleme süresi adım adım günlüğe yazılır (20 sayfada bir). Ek yedek: <yedek-kimliği> (kısmi, Hermes).
 
 ## 4.20.16
 
@@ -664,7 +664,7 @@
 
 ## 4.16.0
 
-- Nordbron ve Ben Gurme siteleri desteklenen siteler listesinden kaldırıldı: bu sitelerin linkleri artık "desteklenmeyen site" olarak reddedilir (diğer linkler ve kartlar etkilenmez). Bu sitelere ait okuyucular ve test örnekleri silindi. Ayarlarda bu sitelere ait kart yoktu; veritabanında (hermes.db) ve durum dosyasında kalmış eski satırlara dokunulmadı, uygulama bunları sorunsuz taşır. Arama sayfası takibi Amazon ve Hepsiburada için aynen çalışır. Kod geri dönüşü: `sh tools/prepare_code_rollback.sh 47d8687` (4.15.1); kurulum yedeği 42c055d8 (16 Ekim 2026 18:50 UTC, tam).
+- Nordbron ve Ben Gurme siteleri desteklenen siteler listesinden kaldırıldı: bu sitelerin linkleri artık "desteklenmeyen site" olarak reddedilir (diğer linkler ve kartlar etkilenmez). Bu sitelere ait okuyucular ve test örnekleri silindi. Ayarlarda bu sitelere ait kart yoktu; veritabanında (hermes.db) ve durum dosyasında kalmış eski satırlara dokunulmadı, uygulama bunları sorunsuz taşır. Arama sayfası takibi Amazon ve Hepsiburada için aynen çalışır. Kod geri dönüşü: `sh tools/prepare_code_rollback.sh 47d8687` (4.15.1); kurulum yedeği <yedek-kimliği> (16 Ekim 2026 18:50 UTC, tam).
 
 ## 4.15.1
 

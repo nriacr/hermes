@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent ve konu/çalışma kopyası: Claude, hermes-work (main), renk düzeni.
-- İnsan talimatı ve kapsamı: Nuri onaylı renk düzenine "devreye al" dedi; kodlama, test ve kurulum kapsamda. Yalnız fırsatlar/fiyatlar (overview) sayfası; ayarlar ve istatistik sayfalarına dokunulmadı.
+- İnsan talimatı ve kapsamı: proje sahibi onaylı renk düzenine "devreye al" dedi; kodlama, test ve kurulum kapsamda. Yalnız fırsatlar/fiyatlar (overview) sayfası; ayarlar ve istatistik sayfalarına dokunulmadı.
 - Başlangıç: 4.19.5 (dff3940, kayıt d7c8f96). Sonuç: 4.20.0 (commit bu dosyayla birlikte; kesin numara ha-addon/CHANGELOG.md ve devir notunda).
 
 ## Amaç ve davranış
@@ -36,9 +36,9 @@ Not: onaylı taslak CSS (oneri-taslak.css) bu makineden okunamadı; renk kuralla
 ## Veri, yedek ve geri alma
 
 - Kullanıcı verisine etkisi: yok (yalnız CSS/SVG renkleri).
-- Yedek: bugün alınan YENİ tam yedek, adı "Hermes 4.20.0 oncesi renk duzeni 2026-10-17", kod `bea8b4ae`.
+- Yedek: bugün alınan YENİ tam yedek, adı "Hermes 4.20.0 oncesi renk duzeni 2026-10-17", kod `<yedek-kimliği>`.
 - Kod geri alma: `sh tools/prepare_code_rollback.sh dff3940` (rollback_rpi.sh önerilmez). Veri geri yükleme ayrı insan yetkisi gerektirir.
 
 ## Kalan durum
 
-- Görsel ince ayar Nuri'nin ekran görüntüsüne göre gerekebilir.
+- Görsel ince ayar proje sahibinin ekran görüntüsüne göre gerekebilir.

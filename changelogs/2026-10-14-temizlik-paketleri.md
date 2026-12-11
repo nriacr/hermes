@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent: Claude (bulut çalışma kopyası; gönderme/kurulum Mac üzerinden)
-- İnsan talimatı: Nuri 14 Ekim 2026 20:30Z "Hermes kodlarını detaylı temizlik amaçlı tara", 20:39Z "hepsini önerdiğin sırayla yapmaya başla". Rapor: /mnt/project-files/hermes/hermes-temizlik-incelemesi-2026-10-14.md
+- İnsan talimatı: proje sahibi 14 Ekim 2026 20:30Z "Hermes kodlarını detaylı temizlik amaçlı tara", 20:39Z "hepsini önerdiğin sırayla yapmaya başla". Rapor: /mnt/project-files/hermes/hermes-temizlik-incelemesi-2026-10-14.md
 - Başlangıç: origin/main e3d03b4 (4.2.2). Sonuç commit/sürüm: Mac oturumu doldurur (aşağıdaki "Yayın").
 
 ## Amaç ve davranış
@@ -39,7 +39,7 @@ Paket D, kısmi (runtime)
 
 - Yayın: b6e43e7 (araçlar, AGENTS.md), 6420e45 + 3fac96e (runtime, docs/ui-demo.html silindi), 9313461 (4.2.3 sürümü ve CHANGELOG). Mac'te check.sh: 566 test geçti. origin/main = 9313461.
 - Kurulum: 2026-10-15 tools/install_rpi.sh, önkontroller geçti (temiz ağaç, HEAD == origin/main). Kurulum için .claude/ ve .cursor/permissions.json geçici olarak ~/hermes-gecici altına taşındı, sonra geri konacak.
-- Yedek: [kimlik özel kayıtta] (Automatic backup 2026.10.1, 2026-10-15T01:49Z), geri dönüş: sh tools/rollback_rpi.sh b160df65 (yalnız veri felaketinde).
+- Yedek: <yedek-kimliği> (Automatic backup 2026.10.1, 2026-10-15T01:49Z), geri dönüş: sh tools/rollback_rpi.sh <yedek-kimliği> (yalnız veri felaketinde).
 - Canlı kanıt: sürüm 4.2.3, started, healthy true; aktif kartlar/kart; durum kayıtları; fiyat geçmişi; gönderim kuyruğu sent 102, failed 1 (eskiden beri); amazon/hepsiburada/togg son okuma <1 dk.
 - Public panel (8100): GET yanıtında X-Frame-Options: DENY ve Content-Security-Policy: frame-ancestors 'none'. Sunucu HEAD'i desteklemediği için curl -I yerine GET kullanıldı. Ingress (8099) yolu dışarıdan açık değil, bu başlık orada beklenmiyor.
 - Ölçülmedi: "33 ürün gösteriliyor, 6 stokta yok" tablo sayıları bu doğrulamada okunmadı.
@@ -48,10 +48,10 @@ Paket D, kısmi (runtime)
 ## Veri, yedek ve geri alma
 
 - Kullanıcı verisine dokunulmadı; Amazon sayaçları ve fiyat geçmişi korunuyor.
-- Geri alma: sh tools/prepare_code_rollback.sh <4.2.2 commit'i e3d03b4>. Veri geri yükleme yalnız Nuri'nin açık onayıyla.
+- Geri alma: sh tools/prepare_code_rollback.sh <4.2.2 commit'i e3d03b4>. Veri geri yükleme yalnız proje sahibinin açık onayıyla.
 
 ## Kalan durum
 
-- 2026-10-15 (Nuri onayıyla): install_rpi.sh ve prepare_code_rollback.sh önkontrolü `status --porcelain --untracked-files=no` kullanıyor; kayıtsız agent dosyaları (.claude, .cursor) kurulumu durdurmaz, kayıtlı dosya değişikliği yine durdurur. Sürüm artmadı, kurulum yapılmadı.
+- 2026-10-15 (proje sahibi onayıyla): install_rpi.sh ve prepare_code_rollback.sh önkontrolü `status --porcelain --untracked-files=no` kullanıyor; kayıtsız agent dosyaları (.claude, .cursor) kurulumu durdurmaz, kayıtlı dosya değişikliği yine durdurur. Sürüm artmadı, kurulum yapılmadı.
 - Paket D'nin kalanı (PIN kilidi, açık HTTP uyarısı, root olmayan konteyner) ayrı konuşma ister.
 - İnsan adımları: ajan başına SSH anahtarı, sınırlı GitHub anahtarı, .claude izinleri, iCloud yedek kontrolü, eski çalışma klasörlerinin silinmesi.

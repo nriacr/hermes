@@ -13,7 +13,7 @@ Hermes, ürün, arama, beden, stok ve Telegram anahtar kelimelerini izleyen bir 
 - Genel arayüzler (eklenti adı, portlar, `/health`, sensör ve olay adları, seçenek anahtarları) açık geçiş onayı olmadan değişmez. [Home Assistant uyumluluğu](tarifler/ha-uyumlulugu.md).
 - Ingress, genel masaüstü ve mobil aynı işlevi gösterir. [Arayüz](tarifler/arayuz.md).
 - Gerçek site okuma testleri Hermes üzerinden Pi'de yapılır; Mac veya tarayıcıdaki okuma kanıt sayılmaz.
-- Yedek, işlem kilidi, kaynak eşitliği (HEAD == origin/main) ve yapılandırma kapıları geçmeden kurulum yapılmaz; emin değilsen dur ve Nuri'ye sor. Yalnız analiz isteği kurulum yetkisi vermez. Geliştirme, yayın ve kurulum için [değişiklik ve yayın tarifi](tarifler/degisiklik-ve-yayin.md); yayından önce `sh tools/check.sh` geçmelidir.
+- Yedek, işlem kilidi, kaynak eşitliği (HEAD == origin/main) ve yapılandırma kapıları geçmeden kurulum yapılmaz; emin değilsen dur ve proje sahibine sor. Yalnız analiz isteği kurulum yetkisi vermez. Geliştirme, yayın ve kurulum için [değişiklik ve yayın tarifi](tarifler/degisiklik-ve-yayin.md); yayından önce `sh tools/check.sh` geçmelidir.
 - Kredi verimliliği önceliklidir; her iş için ayrı rapor açma, tek kayıt dosyası [changelogs/durum.md](changelogs/durum.md). [Kredi ve kayıt](tarifler/kredi-ve-kayit.md).
 
 ## Devralma

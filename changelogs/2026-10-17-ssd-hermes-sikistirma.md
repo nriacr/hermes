@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent ve konu/çalışma kopyası: Claude, `hermes-work` (main).
-- İnsan talimatı ve kapsamı: Nuri, "özellik eksiltmeden fonksiyon kısıtlamadan" SSD yazmasını azaltmayı onayladı (Hermes: durum kaydını sıkıştır, değişmeyeni tekrar yazma; synchronous=FULL kalır; bildirim/tablo davranışı birebir aynı kalacak). Koordinatör notu bu kapsamı aktardı; 4.18.0 üzerine inşa edildi.
+- İnsan talimatı ve kapsamı: proje sahibi, "özellik eksiltmeden fonksiyon kısıtlamadan" SSD yazmasını azaltmayı onayladı (Hermes: durum kaydını sıkıştır, değişmeyeni tekrar yazma; synchronous=FULL kalır; bildirim/tablo davranışı birebir aynı kalacak). Koordinatör notu bu kapsamı aktardı; 4.18.0 üzerine inşa edildi.
 - Tarih: 2026-10-17; sürüm 4.19.0.
 
 ## Amaç ve davranış
@@ -30,7 +30,7 @@
 ## Veri, yedek ve geri alma
 
 - Kullanıcı verisine etkisi: veri silinmez; `hermes.db` snapshot satırlarının kodlaması değişir (geriye dönük okunur). JSON kopyaları yerinde kalır.
-- Yedek: HA tam yedeği "SSD optimizasyonu öncesi - 2026-10-17 HA" (slug e7a080d7, 13:26 UTC, Hermes dahil).
+- Yedek: HA tam yedeği "SSD optimizasyonu öncesi - 2026-10-17 HA" (slug <yedek-kimliği>, 13:26 UTC, Hermes dahil).
 - Geri alma: kod geri dönüşü `sh tools/prepare_code_rollback.sh <4.18.0 commiti 65bb3ab>` varsayılan olarak reddeder (sıkıştırılmış kaydı eski kod okuyamaz); bilinçli kullanım için önce Hermes'i durdurup `snapshots` tablosundaki state.json ve latest_price_summary.json satırlarını silme gerekir (eski kod JSON kopyasından açılır) ve `HERMES_ALLOW_PRE_COMPRESSION_ROLLBACK=evet` verilir. Veri geri yükleme ayrı insan yetkisi ister.
 
 ## Kalan durum

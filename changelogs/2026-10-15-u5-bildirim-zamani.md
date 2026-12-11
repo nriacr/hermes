@@ -2,13 +2,13 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal release-u5). İnsan talimatı: Nuri U5'i onayladı, önizlemeyi gördü ve "ok canlıya al" dedi (15 Ekim 2026).
+- Agent: Claude (dal release-u5). İnsan talimatı: proje sahibi U5'i onayladı, önizlemeyi gördü ve "ok canlıya al" dedi (15 Ekim 2026).
 
 ## Amaç ve davranış
 
 - Önce: kart bildirimleri her saat gönderilirdi.
 - Sonra: WatchRule.notify_window (constants.NOTIFY_WINDOWS, config.yaml şeması, ayar formu); monitor/alerts.window_open yerel saate göre karar verir; results._record_offers pencere kapalıyken wants_alert/low_alert üretmez (durum işaretlenmez, pencere açılınca gönderilir).
-- Dosyalar: constants.py, models.py, config.py, config.yaml, monitor/alerts.py, monitor/results.py, web/settings.py, tests/test_monitor.py, docs/previews/u5-bildirim-zamani.png, CHANGELOG.
+- Dosyalar: constants.py, models.py, config.py, config.yaml, monitor/alerts.py, monitor/results.py, web/settings.py, tests/test_monitor.py, docs/onizlemeler/u5-bildirim-zamani.png, CHANGELOG.
 
 ## Test ve doğrulama
 
@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.9.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.
+- install_rpi.sh (yedek <yedek-kimliği>): 4.9.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.

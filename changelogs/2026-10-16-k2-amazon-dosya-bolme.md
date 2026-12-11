@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude. İnsan talimatı: Nuri optimizasyon önerilerinin tamamını onayladı (15 Ekim 2026); K2 davranışsız taşımadır.
+- Agent: Claude. İnsan talimatı: proje sahibi optimizasyon önerilerinin tamamını onayladı (15 Ekim 2026); K2 davranışsız taşımadır.
 
 ## Amaç ve davranış
 
@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.11.3 started, sağlık ok, veri sayıları korundu, Amazon son okuma 29 sn önce (zamanlama normal), günlükte Traceback yok.
+- install_rpi.sh (yedek <yedek-kimliği>): 4.11.3 started, sağlık ok, veri sayıları korundu, Amazon son okuma 29 sn önce (zamanlama normal), günlükte Traceback yok.

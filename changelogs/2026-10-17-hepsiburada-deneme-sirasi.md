@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Claude, `hermes-hbdiag` (4.19.3) ve `hermes-hborder` (4.19.4). Nuri "evet hepsiburada optimizasyonunu yap" dedi (önce ölçüm, sonra uygulama; sıfır kayıp kuralı).
+- Claude, `hermes-hbdiag` (4.19.3) ve `hermes-hborder` (4.19.4). proje sahibi "evet hepsiburada optimizasyonunu yap" dedi (önce ölçüm, sonra uygulama; sıfır kayıp kuralı).
 
 ## Ölçüm (4.19.3, 18:07 yerel, 10 dk)
 
@@ -31,7 +31,7 @@
 
 ## Canlı doğrulama (2026-10-17)
 
-- Kurulum: 4.19.4 (92cafbb), yedek [kimlik özel kayıtta] (yeni yedek alınmadı). Sonradan başka işler 4.19.5 ve 4.20.0 olarak üstüne kuruldu; bu kod hepsinde var.
+- Kurulum: 4.19.4 (92cafbb), yedek <yedek-kimliği> (yeni yedek alınmadı). Sonradan başka işler 4.19.5 ve 4.20.0 olarak üstüne kuruldu; bu kod hepsinde var.
 - Önce (4.19.3, 10 dk, 28 okuma): 224 istek, 4,9 MB; ana sayfa 403 x28, requests 403 x84, requests_fresh 403 x84, curl ok x28 (okuma başına 7 reddedilen + 1 başarılı).
 - Geçiş penceresi (4.19.5, restart sonrası): curl_first 8-9, tam sıra 24 okuma (adresler yeni öğreniliyordu).
 - Sonra (4.20.0, 18:49-18:59): Hepsiburada 31 istek, 4,97 MB; `curl_first: ok=31`, tam sıra 0, hiç 403 yok. Toplam Hermes 268 → 83 istek/10 dk. Hepsiburada isteği 224 → 31 (-%86), bayt -%10 (reddedilen yanıtlar küçüktü).

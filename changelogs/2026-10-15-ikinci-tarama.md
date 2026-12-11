@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent ve konu/çalışma kopyası: Claude, `hermes-work` (main), konu "ikinci tarama".
-- İnsan talimatı ve kapsamı: Nuri 15 Ekim 2026'da `hermes-ikinci-tarama-2026-10-15.md` raporundaki E, F ve G paketlerinin hepsini "hepsini uygula" diyerek istedi. Veri geri yükleme, eski klasör silme, SSH/GitHub anahtar ayrımı, iCloud ve .claude izinleri kapsam dışı.
+- İnsan talimatı ve kapsamı: proje sahibi 15 Ekim 2026'da `hermes-ikinci-tarama-2026-10-15.md` raporundaki E, F ve G paketlerinin hepsini "hepsini uygula" diyerek istedi. Veri geri yükleme, eski klasör silme, SSH/GitHub anahtar ayrımı, iCloud ve .claude izinleri kapsam dışı.
 - Başlangıç: `b09b365` (canlı 4.2.4, `started`). Sürüm 4.2.5 `bin/ha-version` ile ayrıldı. E+G tek sürüm; F sürüm artırmaz ayrı commit.
 
 ## Amaç ve davranış
@@ -50,10 +50,10 @@ ha-addon/config.yaml, ha-addon/CHANGELOG.md, ha-addon/app/hermes/{config,constan
 ## Yayın ve kurulum
 
 - Yayın: E+G `fb36dec`, F `5fc03e3`, changelog `a92bb61` (kurulan kayıt). Sürüm 4.2.5.
-- Kurulum: 15 Ekim 2026 ~20:35 (yerel saat), `sh tools/install_rpi.sh` (ha-exclusive altında; Nuri onayı sohbette verildi). Testler, `ha core check`, mağaza sürümü doğrulandı; HA günlük tam yedeği `b160df65` kullanıldı.
+- Kurulum: 15 Ekim 2026 ~20:35 (yerel saat), `sh tools/install_rpi.sh` (ha-exclusive altında; proje sahibi onayı sohbette verildi). Testler, `ha core check`, mağaza sürümü doğrulandı; HA günlük tam yedeği `<yedek-kimliği>` kullanıldı.
 - Canlı kanıt: `ha apps info` → sürüm 4.2.5, durum started, `hassio_role: default`, `hassio_api: true`. `/runtime`: healthy, completed_jobs 16361, state_entries 331, price_points 474, outbox sent 103 / failed 1 (kurulum öncesi de vardı), open_incidents 1. `database_integrity: ok`.
 - T4 ölçümü (yalnız okuma): state.json anlık görüntüsü 738.629 bayt (~721 KB), hermes.db 42.196.992 bayt (~40,2 MB), WAL 2.739.832 bayt (~2,6 MB, açılıştan hemen sonra), shm 32.768 bayt.
-- **Doğrulanamadı:** `/addons/self/options` ve `/addons/self/restart` ucunun varsayılan rolle çalıştığı, panel PIN'i gerektiği için henüz canlıda denenmedi. Nuri panelde "Hermes'i yeniden başlat"a bastığında günlükten doğrulanacak; çalışmazsa 4.2.4'teki manager + slug yoluna dönülecek.
+- **Doğrulanamadı:** `/addons/self/options` ve `/addons/self/restart` ucunun varsayılan rolle çalıştığı, panel PIN'i gerektiği için henüz canlıda denenmedi. proje sahibi panelde "Hermes'i yeniden başlat"a bastığında günlükten doğrulanacak; çalışmazsa 4.2.4'teki manager + slug yoluna dönülecek.
 
 ## Veri, yedek ve geri alma
 
@@ -63,5 +63,5 @@ ha-addon/config.yaml, ha-addon/CHANGELOG.md, ha-addon/app/hermes/{config,constan
 
 ## Kalan durum
 
-- Self-uç denemesi bekliyor (yukarı bakın). Geri dönüş komutu: `sh tools/prepare_code_rollback.sh b09b365`. Yedek kodu `b160df65` (veri geri yükleme yok).
+- Self-uç denemesi bekliyor (yukarı bakın). Geri dönüş komutu: `sh tools/prepare_code_rollback.sh b09b365`. Yedek kodu `<yedek-kimliği>` (veri geri yükleme yok).
 - /mnt/project-files/HERMES-DEVIR.md bu makinede yok; güncellenemedi, bu changelog devir için yeterli ayrıntıyı taşır.

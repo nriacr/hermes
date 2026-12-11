@@ -2,7 +2,7 @@
 
 Coupon tags stay on a listing after the coupon ends, so they cannot say whether a
 coupon applies. The product page asks the site which campaigns and coupons are
-valid now; the same answer gives the price Nuri pays in the cart as a Premium member.
+valid now; the same answer gives the price the owner pays in the cart as a Premium member.
 """
 
 import json

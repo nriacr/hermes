@@ -2,7 +2,7 @@
 
 ## İnsan yetkisi ve kapsam
 
-Nuri yayın koordinatörünü kaldırmayı, ChatGPT kilidi olmadan Claude ile geliştirmeyi
+proje sahibi yayın koordinatörünü kaldırmayı, ChatGPT kilidi olmadan Claude ile geliştirmeyi
 ve her agentın ayrıntılı changelog yazmasını açıkça istedi. Bu kayıt araç/çalışma
 sözleşmesi değişikliğidir; runtime kodu veya uygulama sürümü değiştirilmedi.
 Başlangıç: origin/main 926ad1f. Yerel kanonik kopya önceden e8f59d1 idi; önce zaten

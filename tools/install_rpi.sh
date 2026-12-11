@@ -14,6 +14,10 @@ if [ -z "${HA_HOST:-}" ]; then
   HA_HOST="$(sed -n 's/^HA_HOST="${HA_HOST:-\(.*\)}"$/\1/p' "$HA_REPO_DIR/bin/ha-ssh")"
   export HA_HOST
 fi
+if [ -z "${HA_URL:-}" ] && [ -z "${HA_HOST:-}" ]; then
+  printf 'Home Assistant adresi belirlenemedi (HA_HOST/HA_URL boş); kurulum durduruldu.\n' >&2
+  exit 1
+fi
 APP_SLUG="769724e3_hermes"
 EXPECTED_VERSION="$(sed -n 's/^version: "\([^"]*\)"/\1/p' "$REPO_DIR/ha-addon/config.yaml" | head -n 1)"
 BACKUP="${HERMES_BACKUP_SLUG:-}"

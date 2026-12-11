@@ -1,7 +1,7 @@
 """Each site's app icon, shown on the product cards instead of a letter.
 
 The icons ship with Hermes (web/static/site-icons/<site>.png, 156 px, the
-sites' iOS app icons chosen by Nuri; Togg is drawn from its site icon in the
+sites' iOS app icons chosen by the owner; Togg is drawn from its site icon in the
 same shape). Nothing is fetched at run time; a new icon is a new file here.
 A site without a file keeps its letter.
 """

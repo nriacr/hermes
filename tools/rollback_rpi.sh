@@ -18,7 +18,7 @@ BACKUP_DATE="$(HA_SSH_HELPER="$SSH_HELPER" "${PYTHON:-python3}" "$SCRIPT_DIR/bac
 if [ "${HERMES_CONFIRM_DATA_RESTORE:-}" != "evet" ]; then
   printf 'DURDURULDU: bu işlem Hermes verisini (fiyat geçmişi, bildirim hafızası, ayarlar) %s anına döndürür;\n' "$BACKUP_DATE" >&2
   printf 'o tarihten sonraki veri kaybolur. Sadece kod geri alınacaksa: sh tools/prepare_code_rollback.sh <eski-commit>\n' >&2
-  printf 'Veri geri yüklemesine Nuri açıkça onay verdiyse: HERMES_CONFIRM_DATA_RESTORE=evet sh tools/rollback_rpi.sh %s\n' "$BACKUP" >&2
+  printf 'Veri geri yüklemesine proje sahibi açıkça onay verdiyse: HERMES_CONFIRM_DATA_RESTORE=evet sh tools/rollback_rpi.sh %s\n' "$BACKUP" >&2
   exit 1
 fi
 EXPECTED_VERSION="$(HA_SSH_HELPER="$SSH_HELPER" "${PYTHON:-python3}" "$SCRIPT_DIR/backup_rpi.py" --backup "$BACKUP" --version)"

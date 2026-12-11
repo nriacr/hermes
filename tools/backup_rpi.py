@@ -10,6 +10,7 @@ import subprocess
 
 APP = "769724e3_hermes"
 REQUIRED_FOLDERS = {"share", "ssl", "media"}
+MAX_INSTALL_AGE_HOURS = 36  # shared backup rule: an env var may only lower this, never raise it
 
 
 def capture(args, stdin_text=None):
@@ -19,12 +20,12 @@ def capture(args, stdin_text=None):
     return result.stdout
 
 
-def valid_backup(data):
+def valid_backup(data, require_protected=False):
     has_app = any(item.get("slug") == APP for item in data.get("addons", []))
     complete = data.get("type") == "full" or (
         data.get("homeassistant") and REQUIRED_FOLDERS.issubset(data.get("folders") or [])
     )
-    return bool(has_app and complete)
+    return bool(has_app and complete and (data.get("protected") or not require_protected))
 
 
 def backup_info(helper, slug):
@@ -41,10 +42,10 @@ def backup_age_hours(date, now=None):
     return ((now or datetime.now(timezone.utc)) - moment).total_seconds() / 3600
 
 
-def newest_backup(helper):
+def newest_backup(helper, require_protected=False):
     backups = json.loads(capture([helper, "ha backups list --raw-json"]))["data"]["backups"]
     for item in sorted(backups, key=lambda item: item["date"], reverse=True):
-        if valid_backup(backup_info(helper, item["slug"])):
+        if valid_backup(backup_info(helper, item["slug"]), require_protected):
             return item["slug"]
     raise ValueError("Hermes'i içeren tam kapsamlı bir yedek bulunamadı; kurulum durduruldu.")
 
@@ -60,16 +61,18 @@ def main():
     args = parser.parse_args()
     workspace = Path(__file__).resolve().parents[2]
     helper = os.environ.get("HA_SSH_HELPER", str(workspace / "bin/ha-ssh"))
-    slug = args.backup or newest_backup(helper)
+    install_check = args.max_age_hours is not None and not args.restore
+    slug = args.backup or newest_backup(helper, install_check)
     data = backup_info(helper, slug)
-    if not valid_backup(data):
-        raise ValueError("Yedek tam kapsamlı değil veya Hermes'i içermiyor.")
-    if args.max_age_hours is not None and not args.restore:
+    if not valid_backup(data, install_check):
+        raise ValueError("Yedek tam kapsamlı, şifreli (korumalı) değil veya Hermes'i içermiyor.")
+    if install_check:
+        limit = min(args.max_age_hours, MAX_INSTALL_AGE_HOURS)
         try:
             age = backup_age_hours(data["date"])
         except (KeyError, ValueError):
             raise ValueError("Yedek tarihi okunamadı.") from None
-        if age > args.max_age_hours:
+        if age > limit:
             raise ValueError("Yedek çok eski.")
     if args.restore:
         password_arg, stdin_text = "", None

@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal release-u3, preview-u3 üzerinden). İnsan talimatı: Nuri U3'ü onayladı, önizlemeyi gördü ve "u3 devreye al" dedi (15 Ekim 2026).
+- Agent: Claude (dal release-u3, preview-u3 üzerinden). İnsan talimatı: proje sahibi U3'ü onayladı, önizlemeyi gördü ve "u3 devreye al" dedi (15 Ekim 2026).
 
 ## Amaç ve davranış
 
@@ -23,4 +23,4 @@
 
 ## Canlı kanıt
 
-- sh tools/check.sh: ruff + 605 test OK. install_rpi.sh (yedek [kimlik özel kayıtta], commit 4a2e1f0): 4.6.0 started, sağlık ok, veri sayıları korundu (kullanıcı verisi), günlükte Traceback yok.
+- sh tools/check.sh: ruff + 605 test OK. install_rpi.sh (yedek <yedek-kimliği>, commit 4a2e1f0): 4.6.0 started, sağlık ok, veri sayıları korundu (kullanıcı verisi), günlükte Traceback yok.

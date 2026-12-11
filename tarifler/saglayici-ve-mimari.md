@@ -31,7 +31,7 @@
 - Başarısız okumadan sonra eski fiyat yayımlama. Stok/yok tablosu bir ürünü yalnız sağlayıcı onu açıkça mevcut değil olarak tanıdıysa tutar.
 - Amazon depo etiketi, ikinci el kanıtı ile Amazon Warehouse/`Amazon Depo` satıcı işareti ister; yalnız arama sayfası türü yetmez. Aynı ASIN'in yeni ve ikinci el teklifleri ayrı satırdır.
 - Amazon arama ayrıştırması `All Departments içindeki sonuçlar gösteriliyor` başlığından önce durur; altındakini yok sayar.
-- Çalışacağı yerde sına (Nuri 2026-11-02): Hermes Pi'de bağımsız çalışır; bir sitenin, uç noktanın veya kupon API'sinin ilk ve sonraki bütün okuma testleri Hermes üzerinden Pi'de (kendi kodu, oturumu, ağı, kütüphaneleriyle) yapılır. Yalnız tarayıcıda, Mac'te veya Hermes'in kullanmadığı araçla çalışan okuma kanıt değildir; çalışıyor diye bildirilmez, sağlayıcı tasarımına temel olmaz.
+- Çalışacağı yerde sına (proje sahibi 2026-11-02): Hermes Pi'de bağımsız çalışır; bir sitenin, uç noktanın veya kupon API'sinin ilk ve sonraki bütün okuma testleri Hermes üzerinden Pi'de (kendi kodu, oturumu, ağı, kütüphaneleriyle) yapılır. Yalnız tarayıcıda, Mac'te veya Hermes'in kullanmadığı araçla çalışan okuma kanıt değildir; çalışıyor diye bildirilmez, sağlayıcı tasarımına temel olmaz.
 - Arama adı eşleşmesi sözcük torbası değil ifade eşleşmesidir. Hariç terimler virgülle ayrılmış VEYA filtreleridir.
 
 ## Kabul

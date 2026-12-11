@@ -38,7 +38,7 @@ yerine geçmez. Erişim reddedildiğinde başka kimliğe/taşıma yöntemine ge�
 - Raspberry Pi bağlantısı: mevcut SSH yardımcısı; kurulum ve yedek yönetimi.
 - Home Assistant REST/WS: mevcut ayrı bağlantı araçları. SSH eklentisinin
   Supervisor anahtarı, Home Assistant Core erişim anahtarı yerine kullanılmaz.
-- Hermes: mevcut Supervisor manager ve Home Assistant API bildirim izinleri.
+- Hermes: eklentinin kendi Supervisor erişimi (`hassio_api`; `hassio_role: manager` 4.2.5'te kaldırıldı, [HA uyumluluğu](../tarifler/ha-uyumlulugu.md)) ve Home Assistant API bildirim izni.
 - Çalışma alanı ve otomatik onay: uygulama güvenlik politikasıdır; bu işlemde
   kapatılmaz veya genel sınırsız erişime çevrilmez.
 

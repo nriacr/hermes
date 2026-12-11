@@ -3,7 +3,7 @@
 ## Sorumlu ve yetki
 
 - Agent ve konu/çalışma kopyası: Claude, hermes-work, istatistik sayfası
-- İnsan talimatı ve kapsamı: Nuri, Hermes Ayarlar > İstatistik açılmıyor (sekmede dönen simge, sayfa değişmiyor); "ok" ile 4.15.1 tanı/koruma sürümü onaylandı.
+- İnsan talimatı ve kapsamı: proje sahibi, Hermes Ayarlar > İstatistik açılmıyor (sekmede dönen simge, sayfa değişmiyor); "ok" ile 4.15.1 tanı/koruma sürümü onaylandı.
 - Başlangıç commiti: 7ba824c (canlı 4.14.0). Sürüm: 4.15.1
 
 ## Amaç ve davranış
@@ -21,12 +21,12 @@
 |---|---|---|
 | Yerel test | sh tools/check.sh (618 test + yeni 3 test, ruff) | başarılı (kurulum öncesi çalıştırıldı) |
 | Canlı davranış | kurulum sonrası eklenecek | bkz. kurulum notu |
-| Fiziksel kullanıcı doğrulaması | Nuri sayfayı bir kez açar | bekliyor |
+| Fiziksel kullanıcı doğrulaması | proje sahibi sayfayı bir kez açar | bekliyor |
 
 ## Yayın ve kurulum
 
-- Commit 9b89c88, GitHub main'e itildi. tools/install_rpi.sh ile 4.15.1 kuruldu; add-on started, sürüm 4.15.1, runtime sağlıklı (günlük yedek doğrulaması kurulum aracı tarafından yapıldı, yedek [kimlik özel kayıtta]).
-- Canlı doğrulama: sayfa PIN'li olduğundan ben açamadım; Nuri'nin bir kez açıp süreyi söylemesi, ardından günlükteki 'İstatistik bölümü' satırları okunacak.
+- Commit 9b89c88, GitHub main'e itildi. tools/install_rpi.sh ile 4.15.1 kuruldu; add-on started, sürüm 4.15.1, runtime sağlıklı (günlük yedek doğrulaması kurulum aracı tarafından yapıldı, yedek <yedek-kimliği>).
+- Canlı doğrulama: sayfa PIN'li olduğundan ben açamadım; proje sahibinin bir kez açıp süreyi söylemesi, ardından günlükteki 'İstatistik bölümü' satırları okunacak.
 
 ## Veri, yedek ve geri alma
 

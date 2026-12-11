@@ -24,10 +24,10 @@ from .base import Provider, outside_variant_filter, soup_from_html
 from .http import curl_requests, fetch_with_retries, read_site_html
 from .size_availability import clean_size, size_matches
 
-# Nuri is a Trendyol Plus member: Plus prices and Plus coupons are his payable prices.
+# the owner is a Trendyol Plus member: Plus prices and Plus coupons are his payable prices.
 PLUS_MEMBER = True
 # The coupon endpoint is behind Cloudflare bot protection and refuses Hermes (403).
-# Nuri 2026-11-02: prices stay without coupon and no coupon request is sent.
+# the owner 2026-11-02: prices stay without coupon and no coupon request is sent.
 COUPONS_ENABLED = False
 # Explicit product inspection probes coupon sources; automated watches stay unchanged.
 COUPON_DIAGNOSTICS = True

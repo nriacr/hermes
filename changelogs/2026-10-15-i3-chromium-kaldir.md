@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude, hermes-work (dal i3-chromium-kaldir). İnsan talimatı: Nuri optimizasyon listesinde I3'ü onayladı ve "Kaldır" seçeneğini seçti.
+- Agent: Claude, hermes-work (dal i3-chromium-kaldir). İnsan talimatı: proje sahibi optimizasyon listesinde I3'ü onayladı ve "Kaldır" seçeneğini seçti.
 
 ## Amaç ve davranış
 
@@ -28,5 +28,5 @@
 
 ## Canlı kanıt (kurulum yapıldı)
 
-- tools/install_rpi.sh, yedek [kimlik özel kayıtta] → Hermes 4.5.0 started, sağlık ok, günlükte Traceback yok.
+- tools/install_rpi.sh, yedek <yedek-kimliği> → Hermes 4.5.0 started, sağlık ok, günlükte Traceback yok.
 - Disk kullanımı 30,5 GB → 29,8 GB (−0,7 GB, eski imaj silindi). Bellek yeni başlangıçta ~107 MB (önce ~477 MB; sürekli çalışma değeri birkaç saat sonra karşılaştırılacak).

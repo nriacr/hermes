@@ -20,6 +20,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def runtime_base(environ=None):
+    """HA base URL: HA_URL wins; else HA_HOST (a set-but-empty value is an error). Never ends with '/'."""
+    environ = os.environ if environ is None else environ
+    url = environ.get("HA_URL")
+    if not url:
+        host = environ.get("HA_HOST", "homeassistant.local").strip()
+        if not host:
+            raise ValueError("HA_HOST boş; Home Assistant adresi belirlenemedi.")
+        url = f"http://{host}:8123"
+    return url.rstrip("/")
+
+
 def open_ingress(request):
     # A redirect must never forward the HA session cookie to another destination.
     return urllib.request.build_opener(NoRedirect).open(request, timeout=25)
@@ -47,7 +59,7 @@ def read_runtime(workspace: Path) -> dict:
     session = str(rpc(helper, "/ingress/session", "post").get("session") or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session):
         raise ValueError("invalid ingress session")
-    base = os.environ.get("HA_URL") or f"http://{os.environ.get('HA_HOST', 'homeassistant.local')}:8123".rstrip("/")
+    base = runtime_base()
     for path in ("internal/runtime", "runtime"):
         request = urllib.request.Request(f"{base}/api/hassio_ingress/{entry}/{path}",
                                          headers={"Cookie": f"ingress_session={session}"})

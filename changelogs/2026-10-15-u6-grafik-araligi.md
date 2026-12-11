@@ -2,13 +2,13 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal release-u6). İnsan talimatı: Nuri U6'yı onayladı; önizlemeyi gördükten sonra "yayına al, sonra rafine ederiz" dedi (15 Ekim 2026).
+- Agent: Claude (dal release-u6). İnsan talimatı: proje sahibi U6'yı onayladı; önizlemeyi gördükten sonra "yayına al, sonra rafine ederiz" dedi (15 Ekim 2026).
 
 ## Amaç ve davranış
 
 - Önce: detayda tek, tüm geçmişi gösteren grafik.
 - Sonra: pricechart.ranged_chart 7/30/90 gün ve Tümü düğmeleri üretir (window_points: pencere başındaki geçerli fiyattan başlar); overview.js düğmeyle paneli değiştirir; CSS düğme stili. Depo/yeni fiyat ayrı çizgi bu sürümde yok (fiyat geçmişi tek seri).
-- Dosyalar: web/pricechart.py, web/dashboard.py, static/overview.js, static/overview.css, docs/previews/u6-90gun.png, CHANGELOG, config sürümü.
+- Dosyalar: web/pricechart.py, web/dashboard.py, static/overview.js, static/overview.css, docs/onizlemeler/u6-90gun.png, CHANGELOG, config sürümü.
 
 ## Test ve doğrulama
 
@@ -20,4 +20,4 @@ Aşağıdaki canlı kanıt bölümü kurulumdan sonra doldurulur.
 
 ## Canlı kanıt
 
-- check.sh: ruff + 605 test OK. install_rpi.sh (yedek [kimlik özel kayıtta]): 4.7.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.
+- check.sh: ruff + 605 test OK. install_rpi.sh (yedek <yedek-kimliği>): 4.7.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.

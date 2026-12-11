@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal k3). İnsan talimatı: Nuri optimizasyon önerilerinin tamamını onayladı; görünür değişikliği olmayan maddeler ek onay gerektirmez (15 Ekim 2026).
+- Agent: Claude (dal k3). İnsan talimatı: proje sahibi optimizasyon önerilerinin tamamını onayladı; görünür değişikliği olmayan maddeler ek onay gerektirmez (15 Ekim 2026).
 
 ## Amaç ve davranış
 
@@ -19,4 +19,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.11.0 started, sağlık ok, kullanıcı verisi korundu, tüm siteler güncel okundu.
+- install_rpi.sh (yedek <yedek-kimliği>): 4.11.0 started, sağlık ok, kullanıcı verisi korundu, tüm siteler güncel okundu.

@@ -83,10 +83,10 @@ class BackupAgeTests(unittest.TestCase):
         self.assertEqual(backup_age_hours("2026-10-13T12:00:00Z", now), 24)
         self.assertEqual(backup_age_hours("2026-10-14T06:00:00", now), 6)
 
-    def _run(self, hours_old):
+    def _run(self, hours_old, protected=True, limit=36):
         date = (datetime.now(timezone.utc) - timedelta(hours=hours_old)).isoformat()
-        data = {"type": "full", "addons": [{"slug": APP}], "date": date}
-        with patch("sys.argv", ["backup_rpi", "--backup", "safe_slug", "--max-age-hours", "36"]), \
+        data = {"type": "full", "addons": [{"slug": APP}], "date": date, "protected": protected}
+        with patch("sys.argv", ["backup_rpi", "--backup", "safe_slug", "--max-age-hours", str(limit)]), \
              patch("tools.backup_rpi.backup_info", return_value=data), \
              contextlib.redirect_stdout(io.StringIO()) as output:
             main()
@@ -99,6 +99,16 @@ class BackupAgeTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             self._run(80)
         self.assertIn("eski", str(caught.exception))
+
+    def test_unprotected_backup_stops_the_install(self):
+        with self.assertRaises(ValueError):
+            self._run(5, protected=False)
+
+    def test_env_limit_can_lower_but_never_raise_the_36_hour_cap(self):
+        with self.assertRaises(ValueError):
+            self._run(40, limit=999)
+        with self.assertRaises(ValueError):
+            self._run(5, limit=1)
 
     def test_age_limit_never_blocks_a_restore(self):
         data = {"type": "full", "addons": [{"slug": APP}], "date": "2020-01-01T00:00:00+00:00"}

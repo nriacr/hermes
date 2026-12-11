@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Nuri, SSD yazmasını azaltmak için JSON yedek kopyasını dakikada bir yerine 5 dakikada bir yazmayı onayladı (mesaj 14:36 UTC). Sürüm 4.19.2.
+- proje sahibi, SSD yazmasını azaltmak için JSON yedek kopyasını dakikada bir yerine 5 dakikada bir yazmayı onayladı (mesaj 14:36 UTC). Sürüm 4.19.2.
 
 ## Amaç ve davranış
 
@@ -22,4 +22,4 @@
 
 ## Veri, yedek ve geri alma
 
-- Kullanıcı verisi etkilenmez. Yedek: "Hermes 4.19.2 öncesi - 2026-10-17" slug 7a1a7d89 (tam, Hermes dahil); önceki e7a080d7. Geri alma: önceki sürüm kodu (4.19.1, sıkıştırma okuyabilir) `sh tools/prepare_code_rollback.sh 2393453`.
+- Kullanıcı verisi etkilenmez. Yedek: "Hermes 4.19.2 öncesi - 2026-10-17" slug <yedek-kimliği> (tam, Hermes dahil); önceki <yedek-kimliği>. Geri alma: önceki sürüm kodu (4.19.1, sıkıştırma okuyabilir) `sh tools/prepare_code_rollback.sh 2393453`.

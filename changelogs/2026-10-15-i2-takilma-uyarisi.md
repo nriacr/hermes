@@ -2,7 +2,7 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude, hermes-work. İnsan talimatı: Nuri optimizasyon listesindeki tüm maddeleri onayladı (I2).
+- Agent: Claude, hermes-work. İnsan talimatı: proje sahibi optimizasyon listesindeki tüm maddeleri onayladı (I2).
 - Sürüm: 4.2.7 → 4.2.8.
 
 ## Amaç ve davranış

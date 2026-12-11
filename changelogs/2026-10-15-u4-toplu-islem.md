@@ -2,13 +2,13 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal release-u4). İnsan talimatı: Nuri U4'ü onayladı, önizlemeyi gördü ve "yayına al" dedi (15 Ekim 2026). Sürükleyerek sıralama kapsam dışı.
+- Agent: Claude (dal release-u4). İnsan talimatı: proje sahibi U4'ü onayladı, önizlemeyi gördü ve "yayına al" dedi (15 Ekim 2026). Sürükleyerek sıralama kapsam dışı.
 
 ## Amaç ve davranış
 
 - Önce: her kart tek tek düzenlenirdi.
 - Sonra: settings.bulk_toolbar + kart başlığında data-bulk-pick kutusu; settings.js seçili ve görünür kartlarda active/priority/group alanlarını doldurur ve input/change olayı tetikler. Sunucu tarafı kaydı değişmedi (build_watch aynı).
-- Dosyalar: web/settings.py, static/settings.js, static/settings.css, tests/test_web.py, docs/previews/u4-toplu-islem.png, CHANGELOG, config sürümü.
+- Dosyalar: web/settings.py, static/settings.js, static/settings.css, tests/test_web.py, docs/onizlemeler/u4-toplu-islem.png, CHANGELOG, config sürümü.
 
 ## Test ve doğrulama
 
@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.8.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.
+- install_rpi.sh (yedek <yedek-kimliği>): 4.8.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.

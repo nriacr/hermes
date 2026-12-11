@@ -128,7 +128,7 @@ class FakeAmazon:
 
     def page(self):
         """What the browser bridge returns for view='cart'."""
-        return {'nav': 'Nuri' if self.logged_in else 'Merhaba, giriş yapın', 'cart_token': CSRF, 'add_token': self.add_token,
+        return {'nav': 'Ornek' if self.logged_in else 'Merhaba, giriş yapın', 'cart_token': CSRF, 'add_token': self.add_token,
                 'rows': [{'asin': i['asin'], 'itemid': i['id'], 'price': i['price'], 'quantity': str(i.get('quantity', 1)),
                           'save_value': 'Daha sonra kaydet'} for i in self.active]}
 
@@ -254,7 +254,7 @@ class CartSummaryTests(unittest.TestCase):
         for summary in (None, {'nav': 'Merhaba, Giriş yapın', 'rows': []}, {'rows': []}):
             with self.subTest(summary=summary), self.assertRaises(CartError):
                 Cart(summary)
-        cart = Cart({'nav': 'Nuri&#8203;', 'rows': [{'asin': ASIN, 'itemid': 'i1'}, {'asin': '', 'itemid': 'x'}],
+        cart = Cart({'nav': 'Ornek&#8203;', 'rows': [{'asin': ASIN, 'itemid': 'i1'}, {'asin': '', 'itemid': 'x'}],
                      'cart_token': 'c', 'add_token': 'a'})
         self.assertEqual([r['itemid'] for r in cart.rows], ['i1'])
 

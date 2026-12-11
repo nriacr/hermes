@@ -1,5 +1,7 @@
 # İş tarifleri dizini
 
+Her tarifin Kabul adımına ek: [modülerlik ve kompaktlık kontrolü](https://github.com/nriacr/alfred/blob/main/tarifler/dizin.md).
+
 | Tarif | Ne zaman okunur? |
 | --- | --- |
 | [Sağlayıcı ve mimari](saglayici-ve-mimari.md) | Site okuması, ayrıştırma, yeni site veya izleme döngüsü değişirken. |

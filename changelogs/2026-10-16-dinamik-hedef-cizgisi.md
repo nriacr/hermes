@@ -2,13 +2,13 @@
 
 ## Sorumlu ve yetki
 
-- Agent: Claude (dal preview-hedef-cizgi). İnsan talimatı: Nuri isteği verdi, önizlemeyi gördü ve "canlıya al" dedi (15 Ekim 2026).
+- Agent: Claude (dal preview-hedef-cizgi). İnsan talimatı: proje sahibi isteği verdi, önizlemeyi gördü ve "canlıya al" dedi (15 Ekim 2026).
 
 ## Amaç ve davranış
 
 - Önce: hedef çizgisi her zaman yatay, güncel hedefte.
 - Sonra: yeni `targets(card, target, at)` tablosu (history.py); monitor/cycle.py başlangıçta her kartın hedefini son kayıttan farklıysa ekler (kart kimliği tracking_id; ayar kaydı Hermes'i yeniden başlattığı için değişiklik anında yakalanır). web/pricechart.load_targets + target_series hedefi basamak çizgisi olarak çizer; yalnız eski kayıt yoksa düz çizgi. Fiyat sıfırlama/istatistik sıfırlama bu tabloya dokunmaz.
-- Dosyalar: history.py, monitor/cycle.py, web/pricechart.py, web/dashboard.py, tests/test_web.py, docs/previews/hedef-cizgisi-dinamik.jpg.
+- Dosyalar: history.py, monitor/cycle.py, web/pricechart.py, web/dashboard.py, tests/test_web.py, docs/onizlemeler/hedef-cizgisi-dinamik.jpg.
 
 ## Test ve doğrulama
 
@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.14.0 started, sağlık ok, veri sayıları korundu, günlükte Traceback ve veritabanı yazma hatası yok. Hedef kaydı başlangıçta alındı; grafik, hedef değişince basamak yapacak.
+- install_rpi.sh (yedek <yedek-kimliği>): 4.14.0 started, sağlık ok, veri sayıları korundu, günlükte Traceback ve veritabanı yazma hatası yok. Hedef kaydı başlangıçta alındı; grafik, hedef değişince basamak yapacak.
