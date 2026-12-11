@@ -16,7 +16,7 @@ Desteklenen sağlayıcıları `registry.py` üzerinden bul. Amazon Depo, Hepsibu
 
 ## Alfred ile bağlantı
 
-- HA `homeassistant_api` durum ve olay yayınında, `hassio_api` Supervisor kendi uygulama ayarları ve yeniden başlatmada kullanılır. [HA uyumluluğu](AGENTS.md#home-assistant-compatibility).
+- HA `homeassistant_api` durum ve olay yayınında, `hassio_api` Supervisor kendi uygulama ayarları ve yeniden başlatmada kullanılır. [HA uyumluluğu](tarifler/ha-uyumlulugu.md).
 - [H162 modem](https://github.com/nriacr/alfred/tree/main/deploy/custom_components/h162_modem) erişim kesintisi kanıtı sağlar. Doğrulanmış yerel kesinti, sağlayıcı hatası ve TOGG planlı gece durumu farklı kayıtlardır.
 - [Hermes Tarayıcı](https://github.com/nriacr/alfred/tree/main/deploy/addons/hermes_browser), yalnız yetkili Amazon okuma/sepete ekleme köprüsüdür. Kullanıcı tarayıcıda giriş yapar. Ödeme ve sipariş yoktur. Vadee finans verisine ve Alfred AI pilotuna Hermes’in mevcut üretim bağımlılığı yoktur.
 - Uygulama Pi’nin CPU, RAM, SSD ve bağlantısını diğer HA işlevleriyle paylaşır. Tek site kuyruğu, önbellek ve yazma azaltma kuralları kapasite ve tutarlılık içindir. Gerçek Pi üzerinde profiler ve tanılama kullan. [Alfred altyapısı](https://github.com/nriacr/alfred/blob/main/mimari.md).

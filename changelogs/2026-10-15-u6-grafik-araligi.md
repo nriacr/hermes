@@ -20,4 +20,4 @@ Aşağıdaki canlı kanıt bölümü kurulumdan sonra doldurulur.
 
 ## Canlı kanıt
 
-- check.sh: ruff + 605 test OK. install_rpi.sh (yedek b160df65): 4.7.0 started, sağlık ok, 13 takip/364 kayıt/644 fiyat noktası korundu, günlükte Traceback yok.
+- check.sh: ruff + 605 test OK. install_rpi.sh (yedek [kimlik özel kayıtta]): 4.7.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback yok.

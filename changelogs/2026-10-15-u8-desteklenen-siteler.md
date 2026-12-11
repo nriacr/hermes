@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek b160df65): 4.10.0 started, sağlık ok, 13 takip/364 kayıt/644 fiyat noktası korundu, günlükte Traceback ve "Desteklenmeyen takip linki" satırı yok (mevcut kartlarda sorunlu link yok).
+- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.10.0 started, sağlık ok, kullanıcı verisi korundu, günlükte Traceback ve "Desteklenmeyen takip linki" satırı yok (mevcut kartlarda sorunlu link yok).

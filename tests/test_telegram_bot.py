@@ -366,7 +366,7 @@ class ListenerHardeningTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())["pending"], [])
 
     def test_ssrf_blocks_ipv4_mapped_ipv6_and_non_standard_ports(self):
-        for host in ("::ffff:127.0.0.1", "::ffff:192.168.1.143"):
+        for host in ("::ffff:127.0.0.1", "::ffff:192.168.1.50"):
             with self.subTest(host=host), patch.object(telegram_listener.socket, "getaddrinfo",
                                                        return_value=[(0, 0, 0, "", (host, 0))]):
                 self.assertFalse(telegram_listener._is_public_address("kisa.example"))
@@ -431,7 +431,7 @@ class BotSettingsTests(unittest.TestCase):
 class BotTransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_login_uses_bot_token_and_memory_session_and_disconnects_on_shutdown(self):
         config = prepare_telegram_config({"api_id": "123", "api_hash": "hash", "telegram_bot_token": "secret-token"})
-        client = SimpleNamespace(start=AsyncMock(), get_me=AsyncMock(return_value=SimpleNamespace(username="Hermes_takip_bot")),
+        client = SimpleNamespace(start=AsyncMock(), get_me=AsyncMock(return_value=SimpleNamespace(username="ornek_takip_bot")),
                                  add_event_handler=Mock(), run_until_disconnected=AsyncMock(side_effect=asyncio.CancelledError),
                                  disconnect=AsyncMock())
         with (patch.object(bot, "TelegramClient", return_value=client) as factory,
@@ -442,7 +442,7 @@ class BotTransportTests(unittest.IsolatedAsyncioTestCase):
         client.start.assert_awaited_once_with(bot_token="secret-token")
         client.disconnect.assert_awaited_once()
         self.assertEqual(client.add_event_handler.call_count, 2)
-        status.assert_called_once_with(telegram_bot_state="Dinleniyor", telegram_bot_username="Hermes_takip_bot")
+        status.assert_called_once_with(telegram_bot_state="Dinleniyor", telegram_bot_username="ornek_takip_bot")
 
     async def test_failed_bot_login_never_logs_exception_text_or_token(self):
         config = prepare_telegram_config({"telegram_bot_token": "secret-token"})

@@ -19,7 +19,7 @@
 
 ## Veri, yedek ve geri alma
 
-- Kullanıcı verisi etkilenmez. Canlı ölçüm (kurulum öncesi, 4.4.0): 13 takip, 364 state kaydı, 644 fiyat noktası, 16.671 okuma; bellek ~477 MB, disk kullanımı 30,5 GB.
+- Kullanıcı verisi etkilenmez. Canlı ölçüm (kurulum öncesi, 4.4.0): kullanıcı verisi, 16.671 okuma; bellek ~477 MB, disk kullanımı 30,5 GB.
 - Geri alma: sh tools/prepare_code_rollback.sh 76710c0 (4.4.0).
 
 ## Kalan sınırlamalar
@@ -28,5 +28,5 @@
 
 ## Canlı kanıt (kurulum yapıldı)
 
-- tools/install_rpi.sh, yedek b160df65 → Hermes 4.5.0 started, sağlık ok, günlükte Traceback yok.
+- tools/install_rpi.sh, yedek [kimlik özel kayıtta] → Hermes 4.5.0 started, sağlık ok, günlükte Traceback yok.
 - Disk kullanımı 30,5 GB → 29,8 GB (−0,7 GB, eski imaj silindi). Bellek yeni başlangıçta ~107 MB (önce ~477 MB; sürekli çalışma değeri birkaç saat sonra karşılaştırılacak).

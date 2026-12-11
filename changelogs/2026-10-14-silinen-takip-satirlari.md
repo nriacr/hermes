@@ -27,7 +27,7 @@
 
 - Yayımlandı: `origin/main` 926ad1f → 6c4179f (4.2.2), 14 Ekim 2026 ~23:05.
 - Kurulum: `bin/ha-exclusive sh tools/install_rpi.sh`. İlk deneme Home Assistant mağaza yenilemesi zaman aşımı yüzünden durdu (canlıya dokunmadı); aynı komut tekrarlanınca 4.2.2 kuruldu, `/health` ok.
-- Canlı kanıt: Hermes 4.2.2, sağlıklı, 14 aktif kart, 331 durum kaydı, 474 fiyat noktası, 0 açık olay, yeni sürümle tamamlanmış okumalar var. Anasayfa şu an 33 ürün / 6 stokta yok gösteriyor.
+- Canlı kanıt: Hermes 4.2.2, sağlıklı, kullanıcı verisi, 0 açık olay, yeni sürümle tamamlanmış okumalar var. Anasayfa şu an 33 ürün / 6 stokta yok gösteriyor.
 
 ## Veri, yedek ve geri alma
 

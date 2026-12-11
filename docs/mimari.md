@@ -314,8 +314,7 @@ must pass. Inspect the diff for unused paths, secrets and unrelated files. The e
 After committing/pushing main, `tools/install_rpi.sh` verifies a full backup containing Hermes, reruns checks,
 validates HA configuration, refreshes the repository, installs the exact version, and checks both `/health`
 and a completed 4.0 read through `/runtime`. Record live memory/CPU, migration counts, job progress and queue
-states. Use `sh tools/rollback_rpi.sh BACKUP_SLUG` for a single-command Hermes-only restoration; the rest of HA
-is not restored. The backup contains the pre-migration code and data together, avoiding mixed-version recovery.
+states. A bad release is undone with `sh tools/prepare_code_rollback.sh <good-commit>` (code only). `tools/rollback_rpi.sh` restores Hermes data from a backup and needs Nuri's explicit approval; the rest of HA is not restored.
 Do not declare speed or reliability gains from one short observation window.
 
 Home Assistant's native daily full backup owns the schedule. Updates reuse the newest full backup

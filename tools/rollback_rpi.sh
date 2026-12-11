@@ -25,7 +25,7 @@ EXPECTED_VERSION="$(HA_SSH_HELPER="$SSH_HELPER" "${PYTHON:-python3}" "$SCRIPT_DI
 HA_SSH_HELPER="$SSH_HELPER" "${PYTHON:-python3}" "$SCRIPT_DIR/backup_rpi.py" --backup "$BACKUP" --restore
 attempt=0
 while [ "$attempt" -lt 36 ]; do
-  if "$SSH_HELPER" "ha apps info 769724e3_hermes --raw-json | jq -e --arg expected '$EXPECTED_VERSION' '.data.version == \$expected and .data.state == \"started\"' >/dev/null" && "$SSH_HELPER" 'curl --fail --silent --max-time 10 http://192.168.1.143:8100/health'; then
+  if "$SSH_HELPER" "ha apps info 769724e3_hermes --raw-json | jq -e --arg expected '$EXPECTED_VERSION' '.data.version == \$expected and .data.state == \"started\"' >/dev/null" && "$SSH_HELPER" 'curl --fail --silent --max-time 10 http://127.0.0.1:8100/health'; then
     printf 'Geri yüklenen Hermes sürümü: %s\n' "$EXPECTED_VERSION"
     break
   fi

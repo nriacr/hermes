@@ -23,4 +23,4 @@
 
 ## Canlı kanıt
 
-- sh tools/check.sh: ruff + 605 test OK. install_rpi.sh (yedek b160df65, commit 4a2e1f0): 4.6.0 started, sağlık ok, veri sayıları korundu (13 takip, 364 state, 644 fiyat noktası), günlükte Traceback yok.
+- sh tools/check.sh: ruff + 605 test OK. install_rpi.sh (yedek [kimlik özel kayıtta], commit 4a2e1f0): 4.6.0 started, sağlık ok, veri sayıları korundu (kullanıcı verisi), günlükte Traceback yok.

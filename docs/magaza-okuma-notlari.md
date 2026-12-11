@@ -65,9 +65,7 @@ olmayı gerektiren yollar kullanıcı kararıyla reddedildi.
 
 ## Geliştirme notları
 
-- Canlı Hermes verisini okumak (ha-ssh sınırları için Alfred `tarifler/canli-degisiklik.md`): Hermes eklentisinin
-  yedeği alınır (`ha backups new --app <hermes> ...`), tar Mac'e alınıp `data/hermes.db` okunur (durum anlık görüntüsü
-  `b"HZ1"+zlib`); kart seçenekleri `ha apps info <hermes> --raw-json`. İşi bitince yedek silinir.
+- Canlı Hermes verisi Pi'de kalır; yedek Mac'e kopyalanmaz. Okuma ve yedek kuralları: [Alfred yedek ve kullanıcı verisi tarifi](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md). Kart seçenekleri `ha apps info <hermes> --raw-json` ile okunur; durum anlık görüntüsü `b"HZ1"+zlib` biçimindedir.
 - `.venv` dosyaları iCloud'a boşaltılırsa (`ls -lO` ile `dataless`) `tools/check.sh` ve `import hermes` sıfır
   CPU ile asılır; geçici venv (`requirements-dev.txt` + `ha-addon/app/requirements.txt`) ve `PYTHON`/`RUFF`
   değişkenleriyle çalıştırılır. `install_rpi.sh` yalnız `hermes-work` içinden çalışır. Kurulumda ssh `ha store reload`

@@ -47,7 +47,7 @@ def read_runtime(workspace: Path) -> dict:
     session = str(rpc(helper, "/ingress/session", "post").get("session") or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session):
         raise ValueError("invalid ingress session")
-    base = os.environ.get("HA_URL", "http://192.168.1.143:8123").rstrip("/")
+    base = os.environ.get("HA_URL") or f"http://{os.environ.get('HA_HOST', 'homeassistant.local')}:8123".rstrip("/")
     for path in ("internal/runtime", "runtime"):
         request = urllib.request.Request(f"{base}/api/hassio_ingress/{entry}/{path}",
                                          headers={"Cookie": f"ingress_session={session}"})

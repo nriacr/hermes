@@ -92,14 +92,14 @@ class TelegramQuickAddTests(unittest.TestCase):
             self.assertEqual(telegram._extract_supported_url("https://amzn.eu/d/example"), final)
 
     def test_share_links_never_lead_to_private_addresses(self):
-        for host in ("127.0.0.1", "10.0.0.5", "192.168.1.143", "169.254.169.254", "::1"):
+        for host in ("127.0.0.1", "10.0.0.5", "192.168.1.50", "169.254.169.254", "::1"):
             with self.subTest(host=host), patch.object(telegram.socket, "getaddrinfo", return_value=[(0, 0, 0, "", (host, 0))]):
                 self.assertFalse(telegram._is_public_address("kisa.example"))
         with patch.object(telegram.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("93.184.216.34", 0))]):
             self.assertTrue(telegram._is_public_address("example.com"))
-        redirect = SimpleNamespace(headers={"Location": "http://192.168.1.143:8123/"}, is_redirect=True, close=lambda: None)
+        redirect = SimpleNamespace(headers={"Location": "http://192.168.1.50:8123/"}, is_redirect=True, close=lambda: None)
         with (patch.object(telegram.requests, "get", return_value=redirect) as get,
-              patch.object(telegram.socket, "getaddrinfo", side_effect=lambda host, *_: [(0, 0, 0, "", ("192.168.1.143" if host[0].isdigit() else "93.184.216.34", 0))])):
+              patch.object(telegram.socket, "getaddrinfo", side_effect=lambda host, *_: [(0, 0, 0, "", ("192.168.1.50" if host[0].isdigit() else "93.184.216.34", 0))])):
             self.assertEqual(telegram._resolve_shared_url("https://amzn.eu/d/x"), "")
         self.assertEqual(get.call_count, 1)  # the private hop was never requested
 

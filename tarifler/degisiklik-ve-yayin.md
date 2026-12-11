@@ -54,12 +54,7 @@ This work authorization does not override platform access or approval decisions.
     Read Alfred's tarifler/dizin.md (docs/YAYIN_AKISI.md was retired) when relevant; its current rules
     supersede old worktree instructions. Preserve required checks and data safety.
 
-The owner updated the backup policy on 2026-10-09: Home Assistant's own daily
-full backup is the backup schedule. Do not schedule backups or backup checks
-from Codex, and do not create a new backup for each update. Before installation,
-verify and reuse the newest available full backup containing Hermes. Create an
-additional backup only when the owner explicitly asks. Restoring a daily backup
-also restores its code and data; changes since that backup are lost.
+Yedek kuralı tek yerde tanımlıdır: [Alfred yedek ve kullanıcı verisi tarifi](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md) (günlük tam yedek yeterli; ek adlandırılmış yedek koşulu orada). Günlük yedeğin geri yüklenmesi kod ve veriyi o ana döndürür.
 `tools/install_rpi.sh` therefore refuses to start when the working tree is dirty, when HEAD is not
 exactly origin/main (Home Assistant installs the code on GitHub main), or when the newest
 usable backup is older than 36 hours (`HERMES_BACKUP_MAX_AGE_HOURS`).

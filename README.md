@@ -2,7 +2,7 @@
 
 ## Devralma
 
-Bu depo Raspberry Pi 4 üzerindeki Hermes Home Assistant uygulamasının kanonik kaynağıdır. Yeni bir ajan [AGENTS.md](AGENTS.md), [mimari](mimari.md), [durum](proje-durumu.md), [kararlar](kararlar.md), [kurulum ve geri alma](dagitim.md) ve [sürüm geçmişi](degisiklik-gecmisi.md) ile işe başlayabilir. Güncel runtime ve kaynak eşleşmesi durum dosyasında tarihlidir.
+Bu depo Raspberry Pi 4 üzerindeki Hermes Home Assistant uygulamasının kanonik kaynağıdır. Yeni bir ajan [AGENTS.md](AGENTS.md), [mimari](mimari.md), [durum](changelogs/durum.md), [kararlar](kararlar.md), [kurulum ve geri alma](dagitim.md) ve [sürüm geçmişi](degisiklik-gecmisi.md) ile işe başlayabilir. Güncel runtime ve kaynak eşleşmesi durum dosyasında tarihlidir.
 
 Hermes, Home Assistant üzerinde çalışan çok siteli fiyat ve Telegram fırsat
 takip add-on'udur.

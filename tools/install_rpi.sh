@@ -9,6 +9,11 @@ if [ -z "${HA_DEPLOY_LOCK_PID:-}" ]; then
 fi
 "$HA_REPO_DIR/bin/ha-exclusive" --check
 SSH_HELPER="${HA_SSH_HELPER:-$HA_REPO_DIR/bin/ha-ssh}"
+# The Pi's address lives only in the private Alfred repo (bin/ha-ssh); this public repo never carries it.
+if [ -z "${HA_HOST:-}" ]; then
+  HA_HOST="$(sed -n 's/^HA_HOST="${HA_HOST:-\(.*\)}"$/\1/p' "$HA_REPO_DIR/bin/ha-ssh")"
+  export HA_HOST
+fi
 APP_SLUG="769724e3_hermes"
 EXPECTED_VERSION="$(sed -n 's/^version: "\([^"]*\)"/\1/p' "$REPO_DIR/ha-addon/config.yaml" | head -n 1)"
 BACKUP="${HERMES_BACKUP_SLUG:-}"
@@ -63,8 +68,8 @@ while [ "$attempt" -lt 36 ]; do
   sleep 5
 done
 if [ "$attempt" -eq 36 ]; then
-  printf 'Canlı ürün okuması doğrulanamadı. Geri dönüş: sh tools/rollback_rpi.sh %s\n' "$BACKUP" >&2
+  printf 'Canlı ürün okuması doğrulanamadı. Kod geri dönüşü: sh tools/prepare_code_rollback.sh <önceki-commit>\n' >&2
   exit 1
 fi
-"$SSH_HELPER" 'curl --fail --silent --max-time 15 http://192.168.1.143:8100/health'
-printf 'Hermes %s kuruldu. Geri dönüş: sh tools/rollback_rpi.sh %s\n' "$EXPECTED_VERSION" "$BACKUP"
+"$SSH_HELPER" 'curl --fail --silent --max-time 15 http://127.0.0.1:8100/health'
+printf 'Hermes %s kuruldu. Doğrulanan yedek: %s. Kod geri dönüşü: sh tools/prepare_code_rollback.sh <önceki-commit>\n' "$EXPECTED_VERSION" "$BACKUP"

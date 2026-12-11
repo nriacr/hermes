@@ -20,4 +20,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek b160df65): 4.11.1 started, sağlık ok, veri sayıları korundu, günlükte Traceback yok. /data/hermes.log.jsonl dosyasını SSH kabuğundan doğrudan okuyamadım (docker/data yolu yok); yazma yolu testle doğrulandı, canlı dosya sonraki incelemede okunacak.
+- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.11.1 started, sağlık ok, veri sayıları korundu, günlükte Traceback yok. /data/hermes.log.jsonl dosyasını SSH kabuğundan doğrudan okuyamadım (docker/data yolu yok); yazma yolu testle doğrulandı, canlı dosya sonraki incelemede okunacak.

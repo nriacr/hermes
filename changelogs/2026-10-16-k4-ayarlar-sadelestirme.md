@@ -19,4 +19,4 @@
 
 ## Canlı kanıt
 
-- install_rpi.sh (yedek b160df65): 4.11.2 started, sağlık ok, veri sayıları korundu, günlükte Traceback yok.
+- install_rpi.sh (yedek [kimlik özel kayıtta]): 4.11.2 started, sağlık ok, veri sayıları korundu, günlükte Traceback yok.

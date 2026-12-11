@@ -23,7 +23,7 @@
 | Kontrol | Komut/yöntem ve kapsam | Sonuç / kanıt dosyası |
 |---|---|---|
 | Yerel test | `sh tools/check.sh` (pip check, compileall, ruff, 575 unittest; yeni: yüzey ayrımı, kademe/tavan/sıfırlama, eski dosya taşıma, bozuk durum, router süre metni, HTTP uyarısı) | Geçti |
-| Canlı sürüm/sağlık | `install_rpi.sh` + `tools/read_runtime.py` | 4.2.4 started, healthy, 14 aktif kart, 637 fiyat noktası (kurulum öncesi geçmiş korundu), open_incidents 1 (önceden var), tamamlanan iş okuması sürüyor |
+| Canlı sürüm/sağlık | `install_rpi.sh` + `tools/read_runtime.py` | 4.2.4 started, healthy, aktif kartlar, fiyat geçmişi (kurulum öncesi geçmiş korundu), open_incidents 1 (önceden var), tamamlanan iş okuması sürüyor |
 | Public panel çerçeve koruması | Pi'den `curl` ile public ana sayfa başlıkları | HTTP 200, `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'` |
 | Public ayarlar kilit ekranı | Pi'den public `/settings` | "Ayarlar kilitli" PIN ekranı geliyor; HTTP uyarısı PIN girilmeden görünmez (ayarlar açılınca görünür) |
 | PIN kilit davranışı | Yalnız birim testleri | Canlıda yanlış PIN denenmedi: canlı güvenlik durumunu (kademe sayacı) değiştirirdi; ayrı kovalar ve kademe testlerle doğrulandı |
