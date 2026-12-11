@@ -2,88 +2,30 @@
 
 ## Önkoşul
 
-- Geliştirme, test, sürüm, yayın veya Pi kurulumu istenmişse oku. Yetki yalnız açık iş talimatıyla verilir; yalnız analiz isteği kurulum yetkisi vermez. Alfred ortak işlem kilidi: [Alfred tarifleri](https://github.com/nriacr/alfred/blob/main/tarifler/dizin.md).
+- Geliştirme, test, sürüm, yayın veya Pi kurulumu istenmişse oku. Yalnız analiz isteği kurulum yetkisi vermez. Ortak işlem kilidi: [Alfred tarifleri](https://github.com/nriacr/alfred/blob/main/tarifler/dizin.md).
+- **Açık yetki (Nuri, 2026-11-02):** Nuri'nin açıkça istediği geliştirme ve hata düzeltmelerinde ajan tanı kodu, test amaçlı ara sürüm ve yeni özellikleri hazırlama, test etme, GitHub main'e yayımlama, Pi'ye kurma ve canlı doğrulama yetkisine sahiptir; gerekli Hermes yeniden başlatmaları dahildir ve aynı iş kapsamında her kurulumda yeniden onay istenmez. Yedek, kaynak eşitliği, test ve kullanıcı verisi korumaları geçerlidir; veri silme ve yedekten geri yükleme ayrı açık yetki ister. Gerçek site okuma testleri Pi'de Hermes üzerinden yapılır. Bu yetki platformun erişim ve onay kararlarını geçersiz kılmaz.
 
 ## Adımlar
 
-### Açık geliştirme ve kurulum yetkisi (Nuri, 2026-11-02)
+1. Uygulamayı ve ilgili testleri incele; çalışma kopyasını ve `ha-addon/config.yaml` sürümünü doğrula.
+2. Ayrıştırıcı veya iş kuralı hatası için önce regresyon testi ekle; en küçük tutarlı mimari değişikliği yap, eski mantığı kaldır.
+3. Yinelerken odaklı testleri (`python -m unittest`) çalıştır; yayından önce `sh tools/check.sh` geçmeli.
+4. Ayrı konu çalışma kopyasında çalış; güncel origin/main üzerine, başkasının işini ezmeden birleştir; commit'e yalnız kendi konunu koy.
+5. Çok adımlı yayın/kurulum işlemini tek `bin/ha-exclusive` altında yap (kurucu ve geri alma betikleri kilidi kendisi alır). Çalışma zamanı sürümünü `bin/ha-version --repo KOPYA --change patch` ile ayır; ayrılmış numarayı yeniden kullanma. Her çalışma zamanı sürümünde `ha-addon/CHANGELOG.md` kısaca güncellenir. Belge/araç değişikliği sürüm artırmaz.
+6. Yayın koordinatörü kaldırıldı (14 Ekim 2026): Codex, Claude ve yetkili ajanlar kendi değişikliklerini mevcut insan talimatıyla yayımlar, kurar ve doğrular; sohbet kimliği, `HA_RELEASE_OPERATOR` veya kuyruk onayı gerekmez.
+7. `.githooks/pre-push` kancasını koru (gerçek erişim/workflow denetimi; sohbet sahipliği yok). Gerçek erişim retini aşma, kimlik bilgisi yazdırma. Kurulum testleri, günlük yedek doğrulaması, tam kurulu sürümü, çalışma sağlığını ve davranışa özgü canlı doğrulamayı korur.
+8. İş sonunda yalnız ilgili `changelogs/durum.md` satırlarını güncelle ([kayıt kuralları](kredi-ve-kayit.md)); yapılmayan test/kurulumu yapıldı diye yazma.
 
-For development and bug fixes explicitly requested by Nuri, the working agent
-is authorized to prepare diagnostic code, intermediate test releases and new
-features, test them, publish to GitHub main, install on the Pi and verify live
-behavior. Necessary Hermes restarts are included; do not request approval again
-for each installation within that requested work. This includes the Trendyol
-variant diagnostic installation prepared on 2026-11-02.
+**Yedek:** kural tek yerde, [Alfred yedek ve kullanıcı verisi tarifi](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md) (HA'nın günlük tam yedeği yeterli; ek adlandırılmış yedek koşulu orada). `tools/install_rpi.sh` kirli çalışma ağacında, HEAD `origin/main` değilse veya Hermes'i kapsayan en yeni kullanılabilir yedek 36 saatten (`HERMES_BACKUP_MAX_AGE_HOURS`) eskiyse başlamaz.
 
-Existing backup, source equality, testing and user-data protection requirements
-remain in force. Data deletion and restoration from a backup require separate
-explicit authorization. Real site-read tests run through Hermes on the Pi.
-This work authorization does not override platform access or approval decisions.
-
-1. Inspect the current implementation and relevant tests before editing.
-2. Confirm the working tree and current version in `ha-addon/config.yaml`.
-3. Add a regression test that demonstrates parser or business-rule bugs.
-4. Make the smallest coherent architectural change; remove superseded logic.
-5. Run focused tests (`tests/`, `python -m unittest`) while iterating, then
-   run `sh tools/check.sh` before release.
-6. The owner's 2026-10-14 decision retires the Home Assistant release
-   coordinator. Codex, Claude and other authorized agents may each publish,
-   install and verify their own changes under the existing human instruction.
-   No chat ID, HA_RELEASE_OPERATOR, queue submission or coordinator approval is
-   required. Analysis-only requests do not authorize installation.
-7. Work in a separate topic worktree. Integrate onto current origin/main without
-   overwriting another agent's work. Keep only your own topic in the commit.
-8. Use the canonical Home Assistant bin/ha-exclusive for the entire multi-step
-   publish/install transaction. It is a process mutex, independent of agent
-   identity. The installer and rollback scripts acquire it automatically.
-   Reserve runtime versions with bin/ha-version --repo WORKTREE --change patch;
-   it fetches current main and considers all prior reservations, including the
-   retired queue's numbers. Never recycle a reserved/published number. Update
-   ha-addon/CHANGELOG.md for each runtime release. Documentation/tool-only
-   changes do not bump the running application version.
-9. Preserve the repository's own .githooks/pre-push access/workflow check. It
-   contains no chat ownership guard. Never print credentials or bypass a real
-   access denial. Installation retains tests, daily backup validation, exact
-   installed version, runtime health and behavior-specific live verification.
-10. After each job, update only its relevant entries in changelogs/durum.md:
-    done, planned, blocked/not done (with reason), actual checks and publication/
-    installation status. Include date/Agent and necessary backup/rollback evidence
-    for live changes. Do not create a separate job report unless the user asks.
-    Keep required ha-addon/CHANGELOG.md release notes short. Never claim tests or
-    installation that did not happen. Merge concurrent list edits without loss.
-    Read Alfred's tarifler/dizin.md (docs/YAYIN_AKISI.md was retired) when relevant; its current rules
-    supersede old worktree instructions. Preserve required checks and data safety.
-
-Yedek kuralı tek yerde tanımlıdır: [Alfred yedek ve kullanıcı verisi tarifi](https://github.com/nriacr/alfred/blob/main/tarifler/yedek-ve-kullanici-verisi.md) (günlük tam yedek yeterli; ek adlandırılmış yedek koşulu orada). Günlük yedeğin geri yüklenmesi kod ve veriyi o ana döndürür.
-`tools/install_rpi.sh` therefore refuses to start when the working tree is dirty, when HEAD is not
-exactly origin/main (Home Assistant installs the code on GitHub main), or when the newest
-usable backup is older than 36 hours (`HERMES_BACKUP_MAX_AGE_HOURS`).
-
-Going back from a bad release is a code rollback, not a data restore: run
-`sh tools/prepare_code_rollback.sh <good-commit>`, which republishes the earlier add-on code as a new
-patch version under `bin/ha-exclusive` (it commits only; push and `tools/install_rpi.sh` follow).
-`tools/rollback_rpi.sh` restores Hermes's `/data` from the backup and runs only with the owner's explicit
-approval and `HERMES_CONFIRM_DATA_RESTORE=evet`.
-
-Documentation and deployment-tool-only changes do not require an add-on version bump.
-
-### Tamamlanma ölçütü
-
-- The reported behavior is fixed at its root and covered by a regression test.
-- Other providers still pass their tests.
-- `sh tools/check.sh` passes.
-- Ingress/public/mobile parity is preserved.
-- No secrets or runtime state are committed.
-- Runtime changes include a version bump and are pushed to GitHub.
-- The Raspberry Pi add-on is updated after each runtime release and its
-  installed version/state are verified.
-- Relevant changelogs/durum.md entries record actual changes/checks briefly;
-  avoid separate reports and redundant messages.
+**Geri alma:** kötü sürümden dönüş kod geri almasıdır: `sh tools/prepare_code_rollback.sh <iyi-commit>` önceki kodu yeni patch sürümü olarak `bin/ha-exclusive` altında hazırlar (yalnız commit; push ve `tools/install_rpi.sh` sonra). `tools/rollback_rpi.sh` Hermes `/data` verisini yedekten geri yükler; yalnız Nuri'nin açık onayı ve `HERMES_CONFIRM_DATA_RESTORE=evet` ile çalışır.
 
 ## Kabul
 
-- Tamamlanma ölçütündeki her madde sağlanmıştır; `sh tools/check.sh` geçer; çalışma zamanı değişikliğinde kurulu sürüm ve canlı davranış doğrulanmıştır.
+- Bildirilen davranış kökünden düzelmiş ve regresyon testiyle kapsanmış; diğer sağlayıcıların testleri geçiyor; `sh tools/check.sh` geçiyor.
+- Ingress/genel/mobil eşitliği korunmuş; sır veya çalışma durumu commit'lenmemiş.
+- Çalışma zamanı değişikliğinde sürüm artmış, GitHub'a yayımlanmış, Pi'de kurulu sürüm ve durum doğrulanmış; ilgili `durum.md` kaydı yazılmış.
 
 ## Durma koşulu
 
-- Çalışma kopyası kirliyse, HEAD `origin/main` değilse veya en yeni yedek 36 saatten eskiyse `tools/install_rpi.sh` başlamaz; atlatma. Yapılandırma kontrolü başarısızsa yeniden başlatma yok. Veri geri yükleme ayrı açık insan yetkisi ister.
+- Çalışma kopyası kirliyse, HEAD `origin/main` değilse veya yedek 36 saatten eskiyse kurulumu başlatma; atlatma. Yapılandırma kontrolü başarısızsa yeniden başlatma. Emin değilsen dur ve Nuri'ye sor. Veri geri yükleme ayrı açık insan yetkisi ister.

@@ -8,65 +8,31 @@
 
 ### Ürün ve kullanıcı
 
-- Hermes is a Home Assistant add-on that monitors products, search pages,
-  product variants, clothing sizes, stock state, and Telegram keywords.
-- The primary user is non-technical. Complete changes end to end and explain
-  outcomes in clear Turkish.
-- The canonical repository is `nriacr/hermes`. Home Assistant installs updates
-  from this repository.
-- Do not resurrect old product names, legacy add-on names, or removed option
-  models.
+- Hermes, ürün, arama sayfası, varyant, beden, stok ve Telegram anahtar kelimelerini izleyen bir Home Assistant eklentisidir.
+- Asıl kullanıcı teknik değildir: işi uçtan uca bitir, sonucu sade Türkçe anlat.
+- Kanonik depo `nriacr/hermes`; Home Assistant güncellemeleri buradan kurar.
+- Eski ürün adlarını, eski eklenti adlarını ve kaldırılmış seçenek modellerini geri getirme.
 
 ### Değiştirilemez mimari kurallar
 
-- Each commerce site has an isolated provider under
-  `ha-addon/app/hermes/providers/` (`<site>.py`, or a `<site>/` package for
-  Amazon and Hepsiburada). The provider owns both fetching and parsing for its
-  site and implements the `Provider` interface in `providers/base.py`. A fix
-  for one site must not change another site's parser or pricing semantics.
-- New sites receive a new provider and focused tests. Register them in
-  `providers/registry.py`; never add site-specific logic to `monitor/`.
-  Site differences the monitor needs are provider attributes (for example
-  `backs_off_on_protection`, `notifies_stock_return`, `keeps_offer`).
-- Each site's monitoring round lives in `monitor/cycle.py`, offer evaluation in
-  `monitor/results.py`, durable transactions in `database.py`, delivery in
-  `delivery.py`, diagnostics in `diagnostics.py`, and the loop and panel commands in
-  `monitor/runner.py`, scheduling/state/summary/alerts in their `monitor/`
-  modules, shared HTTP helpers in `providers/http.py`, persistence in
-  `storage.py`, and every panel page in `web/` behind one router.
-- Do not solve problems with monkey patches, duplicate parsers, wrapper scripts,
-  runtime source rewriting, or a second implementation left beside the first.
-- Remove obsolete code when replacing behavior. Prefer a coherent redesign over
-  a quick patch when the current abstraction is wrong.
-- Preserve public interfaces unless a migration is explicitly approved:
-  option keys, `/data` files, ports, ingress/public routes, and state identity.
+- Her site `ha-addon/app/hermes/providers/` altında yalıtılmış bir sağlayıcıdır (`<site>.py`; Amazon ve Hepsiburada için `<site>/` paketi). Sağlayıcı kendi sitesinin hem çekmesini hem ayrıştırmasını yapar ve `providers/base.py` içindeki `Provider` arayüzünü uygular. Bir sitenin düzeltmesi başka sitenin ayrıştırıcısını veya fiyat anlamını değiştirmez.
+- Yeni site, yeni sağlayıcı ve odaklı testlerle gelir; `providers/registry.py`'ye kaydedilir. `monitor/` içine siteye özgü mantık eklenmez; izleyicinin ihtiyaç duyduğu fark sağlayıcı özelliğidir (ör. `backs_off_on_protection`, `notifies_stock_return`, `keeps_offer`).
+- Yerleşim: site turu `monitor/cycle.py`, fırsat değerlendirme `monitor/results.py`, kalıcı işlemler `database.py`, teslim `delivery.py`, tanı `diagnostics.py`, döngü ve panel komutları `monitor/runner.py`, zamanlama/durum/özet/uyarılar `monitor/` modülleri, ortak HTTP `providers/http.py`, kalıcılık `storage.py`, bütün panel sayfaları tek yönlendirici arkasında `web/`.
+- Sorunu monkey patch, yinelenen ayrıştırıcı, sarmalayıcı betik, çalışma zamanı kaynak yeniden yazımı veya ilkinin yanında kalan ikinci uygulamayla çözme.
+- Davranış değişince eski kodu sil. Soyutlama yanlışsa hızlı yama yerine tutarlı yeniden tasarımı seç.
+- Açık geçiş onayı olmadan genel arayüzler korunur: seçenek anahtarları, `/data` dosyaları, portlar, ingress/public yollar, durum kimliği.
 
 ### Sağlayıcı sözleşmesi
 
-- Parse only the current product/search-result scope. Never use recommendations,
-  reviews, installment amounts, coupon values, crossed-out list prices, or
-  unrelated page sections as the payable price.
-- Prefer an explicitly displayed payable campaign price when the provider
-  supports it (for example `Sepete özel`, `Premium ile`, or `2 ve üzeri`).
-- Product variants must retain their own URL, title/variant values, price,
-  stock state, and identity. Never copy the cheapest variant's price to siblings.
-- A missing product, empty search result, unavailable requested size, or normal
-  out-of-stock state is not an operational error. CAPTCHA, HTTP failure, invalid
-  markup, timeout, and parser failure are operational errors.
-- Never publish stale prices after a failed read. The stock/unavailable table may
-  keep an item only when the provider positively identified it as unavailable.
-- Amazon warehouse labeling requires positive second-hand evidence and an
-  Amazon Warehouse/`Amazon Depo` seller signal. Search-page type alone is not
-  enough. New and used offers for the same ASIN are separate rows.
-- Amazon search parsing stops before the section headed
-  `All Departments içindeki sonuçlar gösteriliyor` and ignores everything below.
-- Test where it will run (Nuri 2026-11-02): Hermes runs autonomously on the Pi,
-  so every first and every later read test of a site, endpoint or coupon API runs
-  through Hermes on the Pi (its own code, session, network and libraries). A read
-  that worked only in a browser, on the Mac or with tools Hermes does not use is
-  not evidence and must not be reported as working or used to design a provider.
-- Search-name matching is phrase based, not an unordered bag of words. Excluded
-  terms are comma-separated OR filters.
+- Yalnız mevcut ürün/arama sonucu kapsamını ayrıştır. Öneriler, yorumlar, taksit tutarları, kupon değerleri, üstü çizili liste fiyatları ve ilgisiz bölümler ödenecek fiyat sayılmaz.
+- Sağlayıcı destekliyorsa açıkça gösterilen ödenebilir kampanya fiyatını (`Sepete özel`, `Premium ile`, `2 ve üzeri`) tercih et.
+- Varyantlar kendi URL, başlık/varyant değeri, fiyat, stok durumu ve kimliğini korur; en ucuz varyantın fiyatı kardeşlere kopyalanmaz.
+- Eksik ürün, boş arama, mevcut olmayan beden ve olağan stok bitişi işletim hatası değildir. CAPTCHA, HTTP hatası, geçersiz işaretleme, zaman aşımı ve ayrıştırma hatası işletim hatasıdır.
+- Başarısız okumadan sonra eski fiyat yayımlama. Stok/yok tablosu bir ürünü yalnız sağlayıcı onu açıkça mevcut değil olarak tanıdıysa tutar.
+- Amazon depo etiketi, ikinci el kanıtı ile Amazon Warehouse/`Amazon Depo` satıcı işareti ister; yalnız arama sayfası türü yetmez. Aynı ASIN'in yeni ve ikinci el teklifleri ayrı satırdır.
+- Amazon arama ayrıştırması `All Departments içindeki sonuçlar gösteriliyor` başlığından önce durur; altındakini yok sayar.
+- Çalışacağı yerde sına (Nuri 2026-11-02): Hermes Pi'de bağımsız çalışır; bir sitenin, uç noktanın veya kupon API'sinin ilk ve sonraki bütün okuma testleri Hermes üzerinden Pi'de (kendi kodu, oturumu, ağı, kütüphaneleriyle) yapılır. Yalnız tarayıcıda, Mac'te veya Hermes'in kullanmadığı araçla çalışan okuma kanıt değildir; çalışıyor diye bildirilmez, sağlayıcı tasarımına temel olmaz.
+- Arama adı eşleşmesi sözcük torbası değil ifade eşleşmesidir. Hariç terimler virgülle ayrılmış VEYA filtreleridir.
 
 ## Kabul
 

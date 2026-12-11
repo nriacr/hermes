@@ -6,22 +6,14 @@
 
 ## Adımlar
 
-- Ingress, public desktop, and public mobile must have feature parity. Layout may
-  respond to screen size, but actions and data must behave identically.
-- Reuse shared renderers and handlers. Do not maintain independent copies of the
-  same page for ingress and public access.
-- The visual language is dark charcoal/gray with high-contrast text and muted,
-  distinguishable provider accents. Do not reintroduce a blue-dominant theme.
-- Turkish user-facing text must use correct Turkish characters and grammar.
-- Prices are displayed as whole Turkish lira: `1.500 TL`. Parsers may retain
-  decimals internally, but UI display omits kuruş as currently designed.
-- Mobile product cards stay compact and readable. Preserve all information while
-  avoiding excessive vertical space.
-- Destructive actions require confirmation. Settings changes clearly indicate
-  saving/restart status and return to a usable page when Hermes is ready.
-- Above-target multi-result/variant rows are collapsed under their watch name;
-  opportunity rows remain immediately visible. Exact duplicate URLs are removed,
-  while new and warehouse offers remain distinct.
+- Ingress, genel masaüstü ve genel mobil aynı işlevi sunar. Yerleşim ekran boyutuna uyabilir; eylemler ve veri aynı davranır.
+- Ortak çizici ve işleyicileri kullan; ingress ile genel erişim için aynı sayfanın bağımsız kopyalarını tutma.
+- Görsel dil koyu kömür/gri, yüksek karşıtlıklı metin ve ayırt edilebilir yumuşak sağlayıcı vurgularıdır; mavi ağırlıklı tema geri gelmez.
+- Kullanıcıya görünen Türkçe doğru karakter ve dilbilgisiyle yazılır.
+- Fiyatlar tam lira gösterilir: `1.500 TL`. Ayrıştırıcılar kuruşu içeride tutabilir; arayüz kuruşsuz gösterir.
+- Mobil ürün kartları kompakt ve okunur kalır; bilgiyi kaybetmeden fazla dikey alandan kaçın.
+- Yıkıcı eylem onay ister. Ayar değişiklikleri kayıt/yeniden başlatma durumunu açıkça gösterir ve Hermes hazır olunca kullanılabilir sayfaya döner.
+- Hedefin üstündeki çok sonuçlu/varyantlı satırlar izleme adı altında kapalı durur; fırsat satırları hemen görünür. Aynı URL tekrarları kaldırılır; yeni ve depo teklifleri ayrı kalır.
 
 ## Kabul
 

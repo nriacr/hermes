@@ -6,27 +6,13 @@
 
 ## Adımlar
 
-- Keep add-on slug `hermes`, ingress port `8099`, public port `8100`, and health
-  route `/health` unless an explicit migration is approved.
-- Preserve `hassio_api: true`; settings writes and restarts depend on Supervisor
-  access through the add-on's own `/addons/self/...` endpoint (4.2.5 dropped
-  `hassio_role: manager`; if that ever stops working, restore it and the
-  slug-based path from 4.2.4). `homeassistant_api: true` publishes the
-  Hermes sensors and the `hermes_firsat` event; their names are a public
-  interface for the user's automations.
-- Each site reads in its own sequential queue; never add parallel requests
-  within one site. Shared cycle state is changed only under the monitor lock.
-- The container runs one process (`python -m hermes`): the monitor loop in the
-  main thread; the ingress (8099) and public (8100) servers and Telegram in
-  threads. A single coordinator schedules independent site rounds and one durable
-  notification consumer. Shared state is changed under the monitor lock, including
-  delivery acknowledgement. Panel resets are queued at a barrier between active rounds.
-- `/health` reports the monitor: it fails when the loop has stopped or a cycle
-  hangs, and the Supervisor watchdog then restarts Hermes. With invalid
-  settings the panel stays up (health ok) and shows the error.
-- Persistent runtime data stays under `/data`; code stays under `/app`.
-- Do not expose the public dashboard without its token path and the user's
-  reverse proxy/tunnel controls.
+- Açık geçiş onayı olmadan eklenti slug'ı `hermes`, ingress portu `8099`, genel port `8100` ve `/health` yolu korunur.
+- `hassio_api: true` korunur: ayar yazma ve yeniden başlatma, eklentinin kendi `/addons/self/...` uç noktası üzerinden Supervisor erişimine dayanır (4.2.5 `hassio_role: manager` bıraktı; çalışmazsa onu ve 4.2.4'ün slug tabanlı yolunu geri getir). `homeassistant_api: true`, Hermes sensörlerini ve `hermes_firsat` olayını yayımlar; adları kullanıcı otomasyonlarının genel arayüzüdür.
+- Her site kendi sıralı kuyruğunda okur; bir site içinde paralel istek ekleme. Ortak tur durumu yalnız izleme kilidi altında değişir.
+- Kapsayıcı tek süreçtir (`python -m hermes`): izleme döngüsü ana iş parçacığında; ingress (8099), genel (8100) sunucular ve Telegram ayrı iş parçacıklarında. Tek koordinatör bağımsız site turlarını ve tek kalıcı bildirim tüketicisini zamanlar. Ortak durum, teslim onayı dahil, izleme kilidi altında değişir. Panel sıfırlamaları etkin turlar arasındaki bir bariyerde kuyruğa alınır.
+- `/health` izlemeyi bildirir: döngü durduysa veya tur takıldıysa başarısız olur ve Supervisor bekçisi Hermes'i yeniden başlatır. Geçersiz ayarda panel açık kalır (sağlık ok) ve hatayı gösterir.
+- Kalıcı çalışma verisi `/data` altında, kod `/app` altında durur.
+- Genel paneli jeton yolu ve kullanıcının ters vekil/tünel denetimi olmadan açma.
 
 ## Kabul
 
