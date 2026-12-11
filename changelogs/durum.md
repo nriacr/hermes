@@ -5,6 +5,8 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-12-11 · Agent: Gemini · Hermes 4.49.2 (cd109b5) canlı: Amazon 35 dk pencere tavanı ölçülen blok eşiğinin altına çekildi (`constants.py`: `240/250`, taban `180`), `access.py`/`client.py`/`state.py` blok sonrası otomatik `IPv6 ↔ IPv4` çıkış IP ailesi geçişi (temiz IP'de 30 sn istemci / 60 sn mola, iki IP de engelliyse normal merdiven, aktarım hatasında `auto`), `settings.py` `check_link` mola sırasında Amazon'a istek atmaz. 920 test + `tools/check.sh` geçti; canlı 4.49.2 (`769724e3_hermes`) `started`, `healthy: true`, `/health` `ok`, 21 aktif kart / 556 durum / 2171 fiyat noktası korundu (`14:54:45` mola kalanı bittiğinde ilk `IPv6 → IPv4` geçişi tetiklenecek). Yedek: 8a8623b5 (günlük şifreli tam yedek). Kod geri dönüşü: sh tools/prepare_code_rollback.sh fb00727.
+
 - 2026-12-11 · Agent: Claude · Hermes depo düzeni Alfred'le eşitlendi (belge değişikliği; uygulama sürümü, kod ve canlı sistem değişmedi). `AGENTS.md` 250 satırdan 21 satıra indi, Türkçe kısa girişe dönüştü ve ilk satırı Alfred ortak hafızasına bağlandı. Uzun yordamlar `tarifler/` altına taşındı (kural içeriği değişmedi, yalnız yer): [dizin](../tarifler/dizin.md). `CLAUDE.md` kuralları AGENTS.md ve tariflere işlenip kaldırıldı. Belge adları Türkçe küçük harf tireli yapıldı; `ha-addon/` yolları ve `ha-addon/CHANGELOG.md` kaldı. Kontrol: bağlantı ve eski ad taraması, `sh tools/check.sh`.
 
   | Eski | Yeni |
