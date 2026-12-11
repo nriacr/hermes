@@ -13,6 +13,8 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-12-11 · Agent: Claude · Canlıya alınmayan üç dal silindi (proje sahibi kararı 12-11): `preview-u3` son commit `5698ed4`, `preview-u7` son commit `6f52b1d`, `modern-pastel-ui-redesign-1962889358821563364` son commit `39c6d96`; hepsi canlıya alınmadı. Kayıtları `calismalar/` altından kaldırıldı.
+
 - 2026-12-11 · Agent: Gemini · Hermes 4.49.4 (2db6114) canlı: Amazon yeni oturumda kayıtlı çerez yoksa önce ana sayfayı (`https://www.amazon.com.tr/`) ziyaret edip ziyaretçi çerezi alır (`client.py`: `_warm_homepage`), ana sayfa koruma döndürürse ürün isteğini atmaz. 934 test + `tools/check.sh` geçti; canlı 4.49.4 (`769724e3_hermes`) `started`, `healthy: true`, kart/durum/fiyat verisi korundu. Yedek: <yedek-kimliği> (günlük şifreli tam yedek). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 157594c.
 
 - 2026-12-11 · Agent: Claude · Çalışma düzeni (belge değişikliği; sürüm değişmedi): açık işler `calismalar/` altında kayıtlı (`onizleme-u3`, `onizleme-u7`, `modern-pastel-arayuz`; üçü de canlıya alınmadı). Kural Alfred'de tek yerde; AGENTS ve tarif dizini ona bağlanır.
