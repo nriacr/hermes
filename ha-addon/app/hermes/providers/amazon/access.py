@@ -36,6 +36,8 @@ from typing import Callable, Deque, Dict, Optional
 
 from ...constants import (
     AMAZON_BLOCK_HOLD_SECONDS,
+    AMAZON_IP_FAMILY_COOLDOWN_SECONDS,
+    AMAZON_IP_SWITCH_HOLD_SECONDS,
     AMAZON_MAIN_LANE_FLOOR,
     AMAZON_MAIN_LANE_SHARE,
     AMAZON_SLOWDOWN_MAX,
@@ -97,6 +99,9 @@ class AmazonAccess:
         # Speed governor: how many times slower than normal the categories read, and since when.
         self.slowdown = 1.0
         self.slowdown_since = self.wall()
+        self.ip_family: str = "auto"
+        self.family_blocked_at: Dict[str, float] = {}
+        self.hold_seconds: float = float(AMAZON_BLOCK_HOLD_SECONDS)
         # Two lane threads (Depo and sweep) share the window and the counters.
         self._lock = threading.RLock()
         self._load()
@@ -128,6 +133,15 @@ class AmazonAccess:
             self.waves_count = int(stored.get("waves_count") or 0)
             self.slowdown = min(AMAZON_SLOWDOWN_MAX, max(1.0, float(stored.get("slowdown") or 1.0)))
             self.slowdown_since = float(stored.get("slowdown_since") or self.slowdown_since)
+            ip_family = str(stored.get("ip_family") or "auto").strip().lower()
+            self.ip_family = ip_family if ip_family in {"auto", "ipv4", "ipv6"} else "auto"
+            raw_blocked = stored.get("family_blocked_at")
+            if isinstance(raw_blocked, dict):
+                self.family_blocked_at = {
+                    str(k).lower(): float(v)
+                    for k, v in raw_blocked.items()
+                    if str(k).lower() in {"ipv4", "ipv6"} and v is not None
+                }
         except (TypeError, ValueError):
             log(f"Amazon erişim bütçesi dosyası okunamadı, varsayılanlar kullanılacak: {self.path}")
 
@@ -139,7 +153,9 @@ class AmazonAccess:
                 "schema": SCHEMA, "limit": self.limit, "threshold": self.threshold, "lowered": self.lowered,
                 "last_raise_at": self.last_raise_at, "last_block_at": self.last_block_at,
                 "slow_until": self.slow_until, "waves_day": self.waves_day, "waves_count": self.waves_count,
-                "slowdown": self.slowdown, "slowdown_since": self.slowdown_since, "saved_at": utc_now(),
+                "slowdown": self.slowdown, "slowdown_since": self.slowdown_since,
+                "ip_family": self.ip_family, "family_blocked_at": self.family_blocked_at,
+                "saved_at": utc_now(),
             })
         except OSError as exc:
             log(f"Amazon erişim bütçesi kaydedilemedi: {exc}")
@@ -292,24 +308,36 @@ class AmazonAccess:
         with self._lock:
             if self.last_block_at is None:
                 return 0.0
-            return max(0.0, self.last_block_at + AMAZON_BLOCK_HOLD_SECONDS - self.wall())
+            return max(0.0, self.last_block_at + self.hold_seconds - self.wall())
+
+    def note_transport_fallback(self, failed_family: str) -> None:
+        family = str(failed_family or "").strip().lower()
+        with self._lock:
+            if family in {"ipv4", "ipv6"} and self.ip_family == family:
+                self.ip_family = "auto"
+                log(f"Amazon {family.upper()} bağlantı hatası nedeniyle IP seçimi otomatiğe döndü.")
+                self._save()
 
     def waves_today(self) -> int:
         return self.waves_count if self.waves_day == local_now().date().isoformat() else 0
 
-    def request_finished(self, blocked: bool, page: str = "", cause: str = "") -> None:
+    def request_finished(self, blocked: bool, page: str = "", cause: str = "", ip_family: str = "") -> bool:
         with self._lock:
-            self._request_finished(blocked, page, cause)
+            return self._request_finished(blocked, page, cause, ip_family=ip_family)
 
-    def _request_finished(self, blocked: bool, page: str = "", cause: str = "") -> None:
+    def _request_finished(self, blocked: bool, page: str = "", cause: str = "", ip_family: str = "") -> bool:
         self.count("istek")
         now = self.wall()
+        family = str(ip_family or "").strip().lower()
         self.events.append((now, blocked))
         while self.events and now - self.events[0][0] > 3600:
             self.events.popleft()
         if not blocked:
             self.episode_open = False
-            return
+            if family in {"ipv4", "ipv6"} and family in self.family_blocked_at:
+                self.family_blocked_at.pop(family, None)
+                self._save()
+            return False
         self.count("engel")
         previous_block_at = self.last_block_at
         self.last_block_at = now
@@ -317,6 +345,8 @@ class AmazonAccess:
         # A clean hour is counted from the last site-wide block.
         self.last_raise_at = now
         self.peak_since_raise = 0
+        blocked_family = family if family in {"ipv4", "ipv6"} else (self.ip_family if self.ip_family in {"ipv4", "ipv6"} else "")
+        switched_clean = False
         if not self.episode_open:
             self.episode_open = True
             self.slowdown = min(AMAZON_SLOWDOWN_MAX, self.slowdown * 2)
@@ -335,7 +365,25 @@ class AmazonAccess:
             else:
                 log(f"Amazon engeli: pencerede {count} istek, anlık {rate:.1f} istek/dk; "
                     f"eşik={count}; sınır {self.limit} olarak kalıyor (yalnız bir kez düşer).")
+            if blocked_family in {"ipv4", "ipv6"}:
+                other = "ipv4" if blocked_family == "ipv6" else "ipv6"
+                other_blocked = self.family_blocked_at.get(other)
+                other_clean = other_blocked is None or (now - other_blocked) >= AMAZON_IP_FAMILY_COOLDOWN_SECONDS
+                self.family_blocked_at[blocked_family] = now
+                self.ip_family = other
+                if other_clean:
+                    self.hold_seconds = float(AMAZON_IP_SWITCH_HOLD_SECONDS)
+                    switched_clean = True
+                    log(f"Amazon çıkış IP ailesi değiştirildi: {blocked_family.upper()} → {other.upper()} "
+                        "(temiz IP ailesi ile kısa mola sonrası devam edilecek).")
+                else:
+                    self.hold_seconds = float(AMAZON_BLOCK_HOLD_SECONDS)
+                    log(f"Amazon her iki IP ailesi de engelli ({blocked_family.upper()} ve {other.upper()}); "
+                        f"normal mola uygulanıyor, sonraki deneme {other.upper()}.")
+            else:
+                self.hold_seconds = float(AMAZON_BLOCK_HOLD_SECONDS)
         self._save()
+        return switched_clean
 
     def _log_wave(self, now: float, previous_block_at: Optional[float], page: str, cause: str) -> None:
         """One line per block wave: its cause, the hour before it and the calm time since the previous wave."""
@@ -361,7 +409,7 @@ class AmazonAccess:
                     f"depo şeridi son 35 dk={len(self.main_starts)}) | eşik={self.threshold if self.threshold is not None else '-'} | "
                     f"anlık={self.rate_per_minute():.1f} istek/dk | sınır={'bir kez düşürüldü' if self.lowered else 'hiç düşmedi'} | "
                     f"son artıştan beri={(now_wall - self.last_raise_at) / 60:.0f} dk | hız kademesi=x{self.speed_factor():g} | "
-                    f"başlangıç yarım hızı kalan={slow} dk")
+                    f"ip={self.ip_family} | başlangıç yarım hızı kalan={slow} dk")
 
     def stats_due(self) -> bool:
         # Both lane threads ask; only one of them may write the line.

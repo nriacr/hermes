@@ -1,5 +1,11 @@
 # Değişiklik günlüğü
 
+## 4.49.2
+
+- Amazon 35 dakikalık istek penceresi tavanı ölçülen blok eşiğinin altına çekildi (`240/250`, taban `180`).
+- Amazon bloklarında otomatik `IPv6 ↔ IPv4` çıkış IP ailesi geçişi eklendi: temiz IP ailesi ile 60 sn sonra yeniden deneme yapılır; iki IP ailesi de engelliyse normal bekleme merdiveni uygulanır.
+- Amazon erişim molası aktifken Ayarlar'daki `Link kontrolü` siteye istek atmadan mola bilgisini döndürür.
+
 ## 4.49.1
 
 - Ana sayfa `Takipte` sıralama düğmeleri sadeleştirildi: `Varsayılan` kaldırıldı, açılışta `Hedefe en yakın` etkin gelir ve `En çok düşen` ile geçişte hem tekil kartlar hem çoklu gruplar iki yönde yeniden sıralanır; `data-drop` artık fiyat artışlarında `0`'a kesilmez.

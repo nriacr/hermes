@@ -1571,3 +1571,24 @@ class Paket1And2RegressionTests(DataFilesMixin, unittest.TestCase):
         self.assertIn(".ov-group", assets.OVERVIEW_SCRIPT)
         self.assertIn("data.app !== appVersion", assets.LIVE_SCRIPT)
         self.assertIn("window.location.reload()", assets.LIVE_SCRIPT)
+
+    def test_check_link_skips_amazon_during_active_guard_cooldown(self):
+        from hermes.monitor import state as state_ops
+
+        st = {}
+        state_ops.note_guard(st, "site:amazon", "Test", RuntimeError("captcha"), "Amazon")
+        self.data.files.state.write_text(json.dumps(st), encoding="utf-8")
+
+        class GuardedProvider:
+            site = "amazon"
+            card_options = ("name",)
+            allows_smart_alerts = True
+            allows_silent = True
+            backs_off_on_protection = True
+
+            def inspect(self, *_args, **_kwargs):
+                raise AssertionError("inspect must not be called while site guard is active")
+
+        result = settings.check_link("https://www.amazon.com.tr/dp/B0HLPH7RPK", {"amazon": GuardedProvider()})
+        self.assertFalse(result["ok"])
+        self.assertIn("erişim molasında", result["error"])

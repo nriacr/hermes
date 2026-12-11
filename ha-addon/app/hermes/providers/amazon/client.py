@@ -30,6 +30,11 @@ from ...utils import canonical_amazon_product_url, extract_asin_from_url, normal
 from ..http import CURL_TIMINGS, cleaned_html, curl_requests, decode_response_text
 from .access import MAIN_LANE, AmazonAccess
 
+try:
+    from curl_cffi import CurlOpt
+except ImportError:
+    CurlOpt = None
+
 PROTECTION_MESSAGE = "Amazon bot koruması nedeniyle doğrulama (captcha) sayfası döndü."
 HOLD_MESSAGE = "Amazon engelden sonra molada; istek gönderilmedi."
 # The Chrome release curl_cffi imitates (TLS, HTTP/2 and header order). The user agent and the
@@ -66,6 +71,12 @@ def amazon_headers() -> Dict[str, str]:
                        f"Chrome/{CHROME_MAJOR}.0.0.0 Safari/537.36"),
         "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
     }
+
+
+def _ip_resolve_kwargs(ip_family: str) -> Dict[str, object]:
+    if CurlOpt is None or ip_family not in {"ipv4", "ipv6"}:
+        return {}
+    return {"curl_options": {CurlOpt.IPRESOLVE: 1 if ip_family == "ipv4" else 2}}
 
 
 def is_product_url(url: str) -> bool:
@@ -400,9 +411,12 @@ class AmazonClient:
         outcome = "ok"
         blocked = False
         cause = ""
+        caught_exc = None
+        self._local.last_ip_family = ""
         try:
             return read()
         except Exception as exc:  # noqa: BLE001
+            caught_exc = exc
             outcome = block_reason(exc)
             blocked = is_protection_error(exc)
             if blocked:
@@ -411,7 +425,15 @@ class AmazonClient:
             raise
         finally:
             self._last_request_end = self.clock()
-            self.access.request_finished(blocked, extract_asin_from_url(url) or url, cause)
+            observed_family = (
+                getattr(self._local, "last_ip_family", "")
+                or str((getattr(caught_exc, "hermes_transport", None) or {}).get("ip_family") or "").lower()
+            )
+            switched_clean = self.access.request_finished(
+                blocked, extract_asin_from_url(url) or url, cause, ip_family=observed_family
+            )
+            if blocked and switched_clean and caught_exc is not None:
+                caught_exc.ip_family_switched = True
             if blocked and self.curl_session is not None:
                 try:
                     self.curl_session.close()
@@ -444,10 +466,15 @@ class AmazonClient:
                     log(f"Amazon çerezleri geri yüklendi: adet={restored}")
             try:
                 response = count_curl(self.curl_session.get(
-                    url, headers=amazon_headers(), timeout=timeout, allow_redirects=True, impersonate=IMPERSONATE
+                    url, headers=amazon_headers(), timeout=timeout, allow_redirects=True,
+                    impersonate=IMPERSONATE, **_ip_resolve_kwargs(self.access.ip_family),
                 ), "amazon")
+                addr = getattr(response, "primary_ip", "")
+                self._local.last_ip_family = ("ipv6" if ":" in addr else "ipv4") if (isinstance(addr, str) and addr) else ""
             except Exception as exc:
                 self._attach_transport(exc, getattr(exc, "response", None))
+                if not is_protection_error(exc) and error_status(exc) is None and self.access.ip_family in {"ipv4", "ipv6"}:
+                    self.access.note_transport_fallback(self.access.ip_family)
                 raise
         else:
             response = self.requests_session.get(url, headers=amazon_headers(), timeout=timeout, allow_redirects=True)

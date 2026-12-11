@@ -166,11 +166,11 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.access.request_finished(True, "B000000004")
         self.assertEqual(self.access.threshold, 250)
 
-    def test_the_limit_has_a_floor_of_200(self):
+    def test_the_limit_has_a_floor_of_180(self):
         self.use_window(10)
         site_block(self.access)
-        self.assertEqual(self.access.limit, 200)
-        self.assertEqual(AMAZON_WINDOW_MIN_LIMIT, 200)
+        self.assertEqual(self.access.limit, 180)
+        self.assertEqual(AMAZON_WINDOW_MIN_LIMIT, 180)
 
     def test_the_limit_rises_again_after_the_block(self):
         self.use_window(260)
@@ -354,7 +354,7 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.assertEqual(restarted.gap_multiplier(), 2.0)
 
     def test_shipped_limits(self):
-        self.assertEqual((amazon_constants.AMAZON_WINDOW_START_LIMIT, amazon_constants.AMAZON_WINDOW_MAX_LIMIT), (500, 700))
+        self.assertEqual((amazon_constants.AMAZON_WINDOW_START_LIMIT, amazon_constants.AMAZON_WINDOW_MAX_LIMIT), (240, 250))
 
     def test_the_lowered_limit_of_3_3_0_is_reset_to_300(self):
         self.path.write_text(json.dumps({"limit": 119, "threshold": 141, "frozen": True, "last_raise_at": 1.0,
@@ -661,4 +661,52 @@ class RestoreTests(unittest.TestCase):
     def test_only_one_thread_writes_the_measurement_line(self):
         self.fake.advance(10 * 60)
         self.assertEqual([self.access.stats_due() for _ in range(3)], [True, False, False])
+
+
+class IpFamilySwitchingTests(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeTime()
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name) / "amazon_access.json"
+        self.access = access_with(self.fake, self.path)
+        LOG_LINES.clear()
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_ipv6_block_switches_to_ipv4_with_short_hold_and_recovers_on_both_blocked(self):
+        from hermes.monitor import state as state_ops
+
+        switched = self.access.request_finished(True, "B000000001", "captcha_formu/http_200", ip_family="ipv6")
+        self.assertTrue(switched)
+        self.assertEqual(self.access.ip_family, "ipv4")
+        self.assertEqual(self.access.hold_remaining(), amazon_constants.AMAZON_IP_SWITCH_HOLD_SECONDS)
+
+        reloaded = access_with(self.fake, self.path)
+        self.assertEqual(reloaded.ip_family, "ipv4")
+        self.assertIn("ipv6", reloaded.family_blocked_at)
+
+        st = {}
+        exc = BotProtectionHermesError("captcha")
+        exc.ip_family_switched = True
+        state_ops.note_guard(st, "site:amazon", "Test", exc, "Amazon")
+        rem = state_ops.guard_remaining_seconds(st, "site:amazon")
+        self.assertGreater(rem, 0)
+        self.assertLessEqual(rem, amazon_constants.AMAZON_IP_SWITCH_COOLDOWN_SECONDS)
+
+        # If IPv4 also blocks within 30 min, both are marked blocked and normal hold applies.
+        self.access.request_finished(False, "B000000002", ip_family="ipv4")
+        self.access.family_blocked_at["ipv6"] = self.fake.wall() - 60
+        switched_again = self.access.request_finished(True, "B000000003", "captcha_formu/http_200", ip_family="ipv4")
+        self.assertFalse(switched_again)
+        self.assertEqual(self.access.ip_family, "ipv6")
+        self.assertEqual(self.access.hold_remaining(), AMAZON_BLOCK_HOLD_SECONDS)
+
+    def test_stored_high_limit_clamps_to_ceiling_and_transport_error_resets_to_auto(self):
+        save_json(self.path, {"schema": 3, "limit": 542, "ip_family": "ipv4"})
+        loaded = access_with(self.fake, self.path)
+        self.assertEqual(loaded.limit, amazon_constants.AMAZON_WINDOW_MAX_LIMIT)
+        self.assertEqual(loaded.ip_family, "ipv4")
+        loaded.note_transport_fallback("ipv4")
+        self.assertEqual(loaded.ip_family, "auto")
 

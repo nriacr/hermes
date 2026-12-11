@@ -12,6 +12,7 @@ from html import escape
 from typing import Any, Dict, List, Optional
 
 import json
+import math
 import requests
 
 from .. import traffic
@@ -23,6 +24,7 @@ from ..constants import (
 )
 from ..errors import HermesError
 from ..logging_utils import log
+from ..monitor import state as state_ops
 from ..providers.base import ReadContext
 from ..providers.registry import PROVIDER_TYPES
 from ..storage import load_json
@@ -1178,6 +1180,13 @@ def check_link(url: str, providers) -> Dict[str, Any]:
                               "search": watch_name_required_for_url(url)}
     if result["search"]:
         return {**result, "ok": True, "title": "", "variants": [], "dimensions": {}, "defaults": {}}
+    if getattr(provider, "backs_off_on_protection", False):
+        state = load_json(STATE_PATH, {})
+        remaining = state_ops.guard_remaining_seconds(state if isinstance(state, dict) else {}, state_ops.site_guard_key(site))
+        if remaining > 0:
+            minutes = max(1, math.ceil(remaining / 60))
+            log(f"Link kontrolü mola nedeniyle atlandı: {site_label(site)} | kalan={minutes} dk")
+            return {**result, "ok": False, "error": f"{site_label(site)} şu an erişim molasında ({minutes} dk kaldı); mola bitince tekrar dene."}
     try:
         with traffic.bind(site), requests.Session() as session:
             preview = provider.inspect(url, ReadContext(timeout=DEFAULT_REQUEST_TIMEOUT_SECONDS, session=session))

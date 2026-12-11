@@ -2,7 +2,7 @@ import os
 import secrets
 from pathlib import Path
 
-APP_VERSION = "4.49.1"
+APP_VERSION = "4.49.2"
 PROCESS_BOOT_ID = secrets.token_hex(6)
 
 # Persistent add-on data. File names are a public interface: 2.x releases read
@@ -146,9 +146,12 @@ AMAZON_START_SLOW_FACTOR = 2.0
 # hour whose window reached 80 % of the limit, never above 500. A block lowers
 # the limit to 85 % of the window count it happened at and freezes it there.
 AMAZON_WINDOW_SECONDS = 35 * 60
-AMAZON_WINDOW_START_LIMIT = 500
-AMAZON_WINDOW_MIN_LIMIT = 200
-AMAZON_WINDOW_MAX_LIMIT = 700
+AMAZON_WINDOW_START_LIMIT = 240
+AMAZON_WINDOW_MIN_LIMIT = 180
+AMAZON_WINDOW_MAX_LIMIT = 250
+AMAZON_IP_SWITCH_HOLD_SECONDS = 30
+AMAZON_IP_SWITCH_COOLDOWN_SECONDS = 60
+AMAZON_IP_FAMILY_COOLDOWN_SECONDS = 30 * 60
 AMAZON_WINDOW_RAISE_EVERY_SECONDS = 60 * 60
 AMAZON_WINDOW_RAISE_FACTOR = 1.05
 AMAZON_WINDOW_RAISE_MIN_USE = 0.8

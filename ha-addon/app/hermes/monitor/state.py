@@ -10,7 +10,7 @@ from datetime import timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict
 
-from ..constants import NOTIFY_REPEAT_SECONDS, PROTECTION_PAUSE_LADDER_SECONDS
+from ..constants import AMAZON_IP_SWITCH_COOLDOWN_SECONDS, NOTIFY_REPEAT_SECONDS, PROTECTION_PAUSE_LADDER_SECONDS
 from ..errors import error_status
 from ..logging_utils import log
 from ..models import WatchRule
@@ -277,6 +277,18 @@ def note_guard(state: Dict[str, Any], key: str, source: str, exc: BaseException,
             "kind": "captcha",
         }
         log(f"{site_label} engelden sonraki istek molası sürüyor: {math.ceil(hold / 60)} dk sonra yeniden denenecek.")
+        return
+    if getattr(exc, "ip_family_switched", False):
+        kind = guard_kind(exc)
+        store[key] = {
+            "blocked_at": now.isoformat(),
+            "retry_after": (now + timedelta(seconds=AMAZON_IP_SWITCH_COOLDOWN_SECONDS)).isoformat(),
+            "consecutive_blocks": previous_count if recent else 1,
+            "source": source,
+            "message": str(exc)[:300],
+            "kind": kind,
+        }
+        log(f"{site_label} çıkış IP ailesi değiştirildi ({source}); {AMAZON_IP_SWITCH_COOLDOWN_SECONDS} sn sonra yeni IP ile denenecek.")
         return
     consecutive = min(len(PROTECTION_PAUSE_LADDER_SECONDS), previous_count + 1) if recent else 1
     cooldown = guard_cooldown_seconds(consecutive)
