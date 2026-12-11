@@ -7,6 +7,7 @@ Hermes, ürün, arama, beden, stok ve Telegram anahtar kelimelerini izleyen bir 
 ## Temel kurallar
 
 - Her işte iki kesin kural: modülerlik ve kompaktlık. [Kural](https://github.com/nriacr/alfred/blob/main/hafiza/moduler-ve-kompakt.md).
+- Çalışma klasörleri ve iş akıbeti: [Alfred kuralı](https://github.com/nriacr/alfred/blob/main/tarifler/calisma-alanlari-ve-is-kaydi.md).
 - Kullanıcı teknik değildir: işi uçtan uca tamamla, sonucu sade Türkçe anlat. Kısa ve sonuç öncelikli yaz.
 - Her site kendi sağlayıcısında yaşar; bir site düzeltmesi başka sitenin ayrıştırıcısını veya fiyat anlamını değiştirmez. Yama, ikinci uygulama veya eski model geri getirilmez. [Sağlayıcı ve mimari](tarifler/saglayici-ve-mimari.md).
 - Sır, `/data/options.json`, Telegram oturumu, jeton veya kimliği doğrulanmış sayfa depoya girmez. Veri silme, sıfırlama ve yedekten geri yükleme ayrı açık insan yetkisi ister. [Veri ve yapılandırma](tarifler/veri-ve-yapilandirma.md).
