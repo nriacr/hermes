@@ -13,7 +13,7 @@ korundu.
 
 - tools/install_rpi.sh ve tools/rollback_rpi.sh: homeassistant.coordinator Git ayarı ve ChatGPT sohbet/iş kimliği guard çağrısı kaldırıldı. Git common-dir üzerinden kanonik HA araçları bulunur; bin/ha-exclusive süreç kilidi otomatik alınır. İşlemin test/erişim/yedek/config/beklenen sürüm/sağlık kontrolleri korunur.
 - AGENTS.md: her agent mevcut insan yetkisiyle kendi yayın, kurulum ve özel davranış doğrulamasını yapar; kuyruk ve koordinatör onayı beklemez. İşlemler aynı kanonik kilitte yapılır, runtime sürümü ha-version ile ayrılır. Veri geri yükleme için ayrı açık insan yetkisi devam eder.
-- changelogs/SABLON.md: her agentın amacı, yetkisi, önce/sonra davranışı, dosyaları, testleri, yayın/kurulum ve canlı kanıtı, veri/yedek/geri alma ve sınırlamaları kaydetmesi için şablon.
+- changelogs/sablon.md: her agentın amacı, yetkisi, önce/sonra davranışı, dosyaları, testleri, yayın/kurulum ve canlı kanıtı, veri/yedek/geri alma ve sınırlamaları kaydetmesi için şablon.
 - Yerel Git ayarı homeassistant.coordinator kaldırıldı; core.hooksPath=.githooks. Mevcut repository pre-push kancası gerçek GitHub/workflow erişim kontrolünü korur; agent kimliğine bakmaz.
 
 ## Test ve canlı doğrulama

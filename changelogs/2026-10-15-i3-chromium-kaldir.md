@@ -8,7 +8,7 @@
 
 - Önce: Dockerfile chromium + chromium-driver + fonts-liberation kuruyordu; requirements'ta selenium vardı; AmazonClient.fetch, curl okuması CAPTCHA/429/503 dışında başarısız olunca (ve ağ hatası değilse) aynı adresi Chromium ile bir kez okurdu. I1 ölçümü: 7.204 istekten 7.159'u curl; 45 tarayıcı okuması yalnız DNS kesintisinde oldu (faydasız, ~25 sn).
 - Sonra: tarayıcı yolu yok. fetch tek curl/requests okuması yapar; başarısız olursa özgün hata yükselir (çağıran çevrim hatayı mevcut akışla işler, sonraki çevrimde yeniden dener). is_network_error ve providers/amazon/browser.py silindi.
-- Dosyalar: Dockerfile, requirements.txt, providers/amazon/client.py, providers/amazon/browser.py (silindi), tests/test_amazon_client.py, docs/ARCHITECTURE.md, ha-addon/README.md, config.yaml (sürüm + yorum), run.sh (yorum), CHANGELOG.
+- Dosyalar: Dockerfile, requirements.txt, providers/amazon/client.py, providers/amazon/browser.py (silindi), tests/test_amazon_client.py, docs/mimari.md, ha-addon/README.md, config.yaml (sürüm + yorum), run.sh (yorum), CHANGELOG.
 
 ## Test ve doğrulama
 

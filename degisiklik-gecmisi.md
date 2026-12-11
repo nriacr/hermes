@@ -1,6 +1,6 @@
 # Hermes değişiklik geçmişi
 
-Sürüm bazında tam uygulama günlüğü [ha-addon/CHANGELOG.md](ha-addon/CHANGELOG.md). Canlı kabul, geri alma ve iş ayrıntıları [changelogs/DURUM.md](changelogs/DURUM.md). Bu kök sayfa devir için ana dönüm noktalarını indeksler.
+Sürüm bazında tam uygulama günlüğü [ha-addon/CHANGELOG.md](ha-addon/CHANGELOG.md). Canlı kabul, geri alma ve iş ayrıntıları [changelogs/durum.md](changelogs/durum.md). Bu kök sayfa devir için ana dönüm noktalarını indeksler.
 
 - **4.45.3** (`900e0ee`) 4.45.2 Amazon çerez denemesi geri alındı. **4.45.2** mola sonrası çerez korumasını denedi. **4.45.1** Hepsiburada ikonu. **4.45.0** standart arama için 3 dk seçeneği.
 - **4.44.0–4.44.3** fiyat gidişatı, ardından 3/7 günlük ortanca değer karşılaştırması. Geçersiz eski takip uyarıları ve kalıcı kart sessizliği.

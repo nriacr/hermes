@@ -15,7 +15,7 @@
 ## Davranış ve dosyalar
 
 - Önceki: her sayfa okumasından önce ana sayfa isteği. Sonraki: oturum başına bir ısınma; ısınma başarısızsa (istisna veya durum ≥ 400) ya da oturumdaki bir sayfa okuması başarısız olursa bir sonraki okuma yeniden ısınır (`hermes_hepsiburada_warmed` oturum özniteliği).
-- Dosyalar: `providers/hepsiburada/__init__.py` (`_warm_up`, başarısızlıkta sıfırlama), `tests/test_hepsiburada_warmup.py` (4 yeni test: tek ısınma, yeni oturumda ısınma, başarısız ısınma tekrar, başarısız okuma sonrası tekrar), `config.yaml`/`constants.py` (sürüm), `CHANGELOG.md`.
+- Dosyalar: `providers/hepsiburada/__init__.py` (`_warm_up`, başarısızlıkta sıfırlama), `tests/test_hepsiburada_warmup.py` (4 yeni test: tek ısınma, yeni oturumda ısınma, başarısız ısınma tekrar, başarısız okuma sonrası tekrar), `config.yaml`/`constants.py` (sürüm), `degisiklik-gecmisi.md`.
 
 ## Test ve doğrulama
 

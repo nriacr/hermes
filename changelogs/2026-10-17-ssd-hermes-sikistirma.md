@@ -11,7 +11,7 @@
 - Sorun: SSD'ye ~24 MB/dk yazılıyor; Hermes'in kendi verdiği ~13,35 MB/dk, bunun 11,6 MB/dk'sı `state.json` tam anlık görüntüsü (156 yazma × ~0,74 MB / 10 dk), 0,92 MB/dk fiyat özeti SQL, 0,82 MB/dk state JSON kopyası.
 - Önceki: büyük anlık görüntüler düz JSON metin olarak SQL'e ve JSON dosyasına yazılıyordu.
 - Sonraki: ≥4 KB anlık görüntüler `HZ1` işaretli zlib baytı olarak yazılır (yazmadan önce açılıp orijinalle karşılaştırılır; uyuşmazlıkta düz metin); okuma `decode_payload` ile hem eski düz hem sıkıştırılmış satırı okur. Aynı içerik tekrar yazılmaz (cache yalnız COMMIT sonrası güncellenir). JSON kopyası aynı içerikse yeniden yazılmaz.
-- Dosyalar: `database.py` (encode/decode, yazma atlama), `delivery.py` ve `diagnostics.py` (doğrudan SELECT okumaları decode eder), `storage.py` (JSON aynı içerik atlama), `tools/prepare_code_rollback.sh` (4.19.0 öncesine dönüşte uyarı/ret), `tests/test_snapshot_compression.py`, `config.yaml`/`constants.py` sürüm, `CHANGELOG.md`.
+- Dosyalar: `database.py` (encode/decode, yazma atlama), `delivery.py` ve `diagnostics.py` (doğrudan SELECT okumaları decode eder), `storage.py` (JSON aynı içerik atlama), `tools/prepare_code_rollback.sh` (4.19.0 öncesine dönüşte uyarı/ret), `tests/test_snapshot_compression.py`, `config.yaml`/`constants.py` sürüm, `degisiklik-gecmisi.md`.
 - Bağımlılık: 4.18.0 (internet sayacı, diğer thread) üzerine.
 
 ## Test ve doğrulama

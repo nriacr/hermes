@@ -6,7 +6,7 @@
 
 - 4.45.3, 4.45.2’deki Amazon çerez koruması denemesini geri aldı. Önceki deneme engel sonrası ilk CAPTCHA’yı çözmedi. Gerekçe ve davranış [sürüm notlarında](ha-addon/CHANGELOG.md).
 - 4.45.0 standart arama kartlarına 3 dk ekledi. TOGG aralıkları ayrıdır. Kurulum kaydında 858 test ve sağlıklı tarama var. O oturumdaki son HA WebSocket ölçümü tamamlanmadı.
-- 4.44.1–4.44.3, eski takip uyarılarını kart kimliğiyle eşledi, fiyat hareketlerinde yüzde ve kayan medyan hesabı getirdi, sessiz kart tercihini Supervisor şemasında kalıcılaştırdı. Bu sürümlerin geçmiş canlı kontrolleri [ortak kayıtta](changelogs/DURUM.md).
+- 4.44.1–4.44.3, eski takip uyarılarını kart kimliğiyle eşledi, fiyat hareketlerinde yüzde ve kayan medyan hesabı getirdi, sessiz kart tercihini Supervisor şemasında kalıcılaştırdı. Bu sürümlerin geçmiş canlı kontrolleri [ortak kayıtta](changelogs/durum.md).
 
 ## Açık işler ve sınırlar
 
@@ -15,4 +15,4 @@
 - HA yedeğinin 9 Aralık 05.31 TSİ `06956025` kaydı Hermes ve Hermes Tarayıcıyı kapsıyordu. Yeni kurulumda günlük kapsam ve yaş tekrar denetlenir. İstatistik ya da bildirim durumu temizliği ayrı yetki ister.
 - `hermes-work` kanonik Mac kopyasıdır. Eski Hermes konu kopyaları ve aynı origin’li önceki geliştirme klasörleri çakışan taslaklar taşıyabilir. Kaynak `main`, eski çalışma kopyasını otomatik güncelleme veya üzerine yazma gerekçesi değildir.
 
-İşin güncel kaynağı [ortak durum](changelogs/DURUM.md), sürümlerin kaynağı [uygulama changelog’u](ha-addon/CHANGELOG.md). Erişilebilen “Hermes” ve ilgili takip sohbetleri kaynak ve tarihli sürüm kaydına karşı kontrol edildi.
+İşin güncel kaynağı [ortak durum](changelogs/durum.md), sürümlerin kaynağı [uygulama changelog’u](ha-addon/CHANGELOG.md). Erişilebilen “Hermes” ve ilgili takip sohbetleri kaynak ve tarihli sürüm kaydına karşı kontrol edildi.

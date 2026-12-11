@@ -2,7 +2,7 @@
 
 ## Devralma
 
-Bu depo Raspberry Pi 4 üzerindeki Hermes Home Assistant uygulamasının kanonik kaynağıdır. Yeni bir ajan [AGENTS.md](AGENTS.md), [mimari](ARCHITECTURE.md), [durum](PROJECT_STATUS.md), [kararlar](DECISIONS.md), [kurulum ve geri alma](DEPLOYMENT.md) ve [sürüm geçmişi](CHANGELOG.md) ile işe başlayabilir. Güncel runtime ve kaynak eşleşmesi durum dosyasında tarihlidir.
+Bu depo Raspberry Pi 4 üzerindeki Hermes Home Assistant uygulamasının kanonik kaynağıdır. Yeni bir ajan [AGENTS.md](AGENTS.md), [mimari](mimari.md), [durum](proje-durumu.md), [kararlar](kararlar.md), [kurulum ve geri alma](dagitim.md) ve [sürüm geçmişi](degisiklik-gecmisi.md) ile işe başlayabilir. Güncel runtime ve kaynak eşleşmesi durum dosyasında tarihlidir.
 
 Hermes, Home Assistant üzerinde çalışan çok siteli fiyat ve Telegram fırsat
 takip add-on'udur.
@@ -35,7 +35,7 @@ Kurulum: Home Assistant > Add-on Store > Repositories alanına
 
 Ayrıntılar: [add-on kılavuzu](ha-addon/README.md),
 [değişiklik günlüğü](ha-addon/CHANGELOG.md),
-[mimari](docs/ARCHITECTURE.md). Geliştirme kuralları [AGENTS.md](AGENTS.md)
+[mimari](docs/mimari.md). Geliştirme kuralları [AGENTS.md](AGENTS.md)
 dosyasındadır.
 
 ## Telegram bot bağlantısı
@@ -55,7 +55,7 @@ hesaplanır ve üstteki 50 TL katına yuvarlanır. Aynı çıkan veya mevcut fiy
 eşit/üstündeki tutarlar çıkarılır. Fiyat okunamadığında yalnız manuel giriş
 sunulur. Hedefte tek düğmeye basmak veya doğrudan fiyat yazmak kaydı tamamlar.
 
-Yayın erişimi ve otomatik yetki kontrolü: [yayın erişimi kılavuzu](docs/RELEASE_ACCESS.md).
+Yayın erişimi ve otomatik yetki kontrolü: [yayın erişimi kılavuzu](docs/yayin-erisimi.md).
 
 ## Ayarlara PIN ile erişim
 

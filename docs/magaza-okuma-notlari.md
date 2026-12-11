@@ -1,6 +1,6 @@
 # Mağaza okuma notları ve ayrılmış kararlar
 
-Sağlayıcı davranışının ayrıntısı [ARCHITECTURE](ARCHITECTURE.md) içindedir. Bu belge orada bulunmayan
+Sağlayıcı davranışının ayrıntısı [mimari](mimari.md) içindedir. Bu belge orada bulunmayan
 ölçüm, ret ve operasyon notlarını tutar. Ekim–Kasım 2026 geçmişinden taşındı; mağazalar yapılarını
 değiştirir, güncel davranış için kod ve Pi'deki canlı okuma esastır.
 

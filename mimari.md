@@ -1,6 +1,6 @@
 # Hermes mimarisi
 
-Hermes tek Supervisor uygulaması ve tek Python sürecidir. Ayrıntılı modül ve sağlayıcı sözleşmesi [mimari kayıtta](docs/ARCHITECTURE.md), geliştirme kuralları [AGENTS.md](AGENTS.md) içinde.
+Hermes tek Supervisor uygulaması ve tek Python sürecidir. Ayrıntılı modül ve sağlayıcı sözleşmesi [mimari kayıtta](docs/mimari.md), geliştirme kuralları [AGENTS.md](AGENTS.md) içinde.
 
 | Katman | Kaynak ve görev |
 |---|---|
@@ -12,11 +12,11 @@ Hermes tek Supervisor uygulaması ve tek Python sürecidir. Ayrıntılı modül 
 | Panel ve sağlık | [web/](ha-addon/app/hermes/web/). Tek yönlendirici, 8099 HA ingress ve 8100 yetkilendirilmiş public panel, `/health` monitör/watchdog durumu. PIN/oturum ve public yol sözleşmesi korunur. |
 | Ölçüm | [diagnostics.py](ha-addon/app/hermes/diagnostics.py), [traffic.py](ha-addon/app/hermes/traffic.py), [writestats.py](ha-addon/app/hermes/writestats.py), [pricestats.py](ha-addon/app/hermes/pricestats.py). Sağlayıcı hatası, modem kesintisi, yazım ve istatistik kanıtı ayrılır. |
 
-Desteklenen sağlayıcıları `registry.py` üzerinden bul. Amazon Depo, Hepsiburada kampanyası, IKEA mağaza durumu, moda sitelerinin beden seçimi ve TOGG gece modu aynı semantiğe sahip değildir. Varyant, fiyat, stok ve satıcı kimlikleri korunur. Ayrıntılı fiyat/tespit kuralları [sağlayıcı bölümlerinde](docs/ARCHITECTURE.md#8-sites).
+Desteklenen sağlayıcıları `registry.py` üzerinden bul. Amazon Depo, Hepsiburada kampanyası, IKEA mağaza durumu, moda sitelerinin beden seçimi ve TOGG gece modu aynı semantiğe sahip değildir. Varyant, fiyat, stok ve satıcı kimlikleri korunur. Ayrıntılı fiyat/tespit kuralları [sağlayıcı bölümlerinde](docs/mimari.md#8-sites).
 
 ## Alfred ile bağlantı
 
 - HA `homeassistant_api` durum ve olay yayınında, `hassio_api` Supervisor kendi uygulama ayarları ve yeniden başlatmada kullanılır. [HA uyumluluğu](AGENTS.md#home-assistant-compatibility).
 - [H162 modem](https://github.com/nriacr/alfred/tree/main/deploy/custom_components/h162_modem) erişim kesintisi kanıtı sağlar. Doğrulanmış yerel kesinti, sağlayıcı hatası ve TOGG planlı gece durumu farklı kayıtlardır.
 - [Hermes Tarayıcı](https://github.com/nriacr/alfred/tree/main/deploy/addons/hermes_browser), yalnız yetkili Amazon okuma/sepete ekleme köprüsüdür. Kullanıcı tarayıcıda giriş yapar. Ödeme ve sipariş yoktur. Vadee finans verisine ve Alfred AI pilotuna Hermes’in mevcut üretim bağımlılığı yoktur.
-- Uygulama Pi’nin CPU, RAM, SSD ve bağlantısını diğer HA işlevleriyle paylaşır. Tek site kuyruğu, önbellek ve yazma azaltma kuralları kapasite ve tutarlılık içindir. Gerçek Pi üzerinde profiler ve tanılama kullan. [Alfred altyapısı](https://github.com/nriacr/alfred/blob/main/ARCHITECTURE.md).
+- Uygulama Pi’nin CPU, RAM, SSD ve bağlantısını diğer HA işlevleriyle paylaşır. Tek site kuyruğu, önbellek ve yazma azaltma kuralları kapasite ve tutarlılık içindir. Gerçek Pi üzerinde profiler ve tanılama kullan. [Alfred altyapısı](https://github.com/nriacr/alfred/blob/main/mimari.md).

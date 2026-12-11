@@ -12,7 +12,7 @@
 - Neden: Tablo dosyası her turda önceki dosyayla birleştiriliyor; hiçbir aktif kart sahiplenmese de eski satır dosyada kalıyordu.
 - Önceki davranış: Satırlar yeniden başlatmada da kalıyordu.
 - Sonraki davranış: Açılışta tablo yalnız aktif kartların sahip olduğu satırlara indirilir. Ayarlardan takip silmek Hermes'i zaten yeniden başlattığı için tablo o açılışta güncellenir. Kalan satırların okuma saati, fiyat geçmişi, min/maks ve bildirim hafızası değişmez. Açılışta her aktif kartın bir kez okunması 4.1.1'den beri vardı, değişmedi.
-- Dosyalar: `monitor/summary.py` (`drop_unconfigured_summary_rows`), `monitor/cycle.py` (açılışta çağrı), `tests/test_deleted_watch_rows.py` (yeni), `tests/test_monitor.py` (sahipsiz satır artık tutulmadığı için "Başka site" gerçek bir takip olarak tanımlandı), `ha-addon/CHANGELOG.md`, `docs/ARCHITECTURE.md`, `ha-addon/config.yaml` ve `constants.py` (sürüm).
+- Dosyalar: `monitor/summary.py` (`drop_unconfigured_summary_rows`), `monitor/cycle.py` (açılışta çağrı), `tests/test_deleted_watch_rows.py` (yeni), `tests/test_monitor.py` (sahipsiz satır artık tutulmadığı için "Başka site" gerçek bir takip olarak tanımlandı), `ha-addon/CHANGELOG.md`, `docs/mimari.md`, `ha-addon/config.yaml` ve `constants.py` (sürüm).
 - Ayrıca `AGENTS.md`, `tools/install_rpi.sh`, `tools/rollback_rpi.sh` ChatGPT'nin hazırladığı koordinatörsüz akış sürümüyle birebir alındı (hermes-work içinde commitlenmemiş duruyordu); kurulum bu betiklerle yapılabilsin diye.
 - Bağımlılık: Başka agent işiyle çakışma yok. Bekleyen eski iş (aynı konuda ChatGPT taslağı, dal `codex/deleted-watch-summary`) kullanılmadı; koordinatör kaldırıldığı için kuyruktan da çalışmaz.
 

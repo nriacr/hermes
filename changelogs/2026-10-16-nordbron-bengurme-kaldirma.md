@@ -14,7 +14,7 @@
 - Canlıda (4.14.0, 13 kart) bu sitelere ait kart yoktu; ana sayfada bu sitelere ait satır görünmüyordu.
 - Hepsiburada başlık temizliğindeki "Nordbron Stark" özel adı Hepsiburada ürünleri içindir ve değişmedi.
 - Silinen dosyalar: providers/nordbron.py, providers/bengurme.py, tests/fixtures/ (yalnız bu iki siteye aitti), tests/test_fixtures.py ve tools/capture_fixture.py (fixture çerçevesi yalnız bu iki siteyi kullanıyordu).
-- Değişen dosyalar: constants.py (site sabitleri, etiketler, host işaretleri, sürüm), providers/registry.py, web/dashboard.py ve web/static/overview.css (site renk sınıfı), README.md, ha-addon/README.md, docs/ARCHITECTURE.md, ha-addon/CHANGELOG.md, config.yaml.
+- Değişen dosyalar: constants.py (site sabitleri, etiketler, host işaretleri, sürüm), providers/registry.py, web/dashboard.py ve web/static/overview.css (site renk sınıfı), README.md, ha-addon/README.md, docs/mimari.md, ha-addon/CHANGELOG.md, config.yaml.
 - Testler: Nordbron'u genel örnek site olarak kullanan testler Trendyol/Network'e taşındı; yalnız bu sitelere ait testler silindi; yeni testler: kaldırılan site linkleri reddedilir ve diğer linkleri engellemez (test_parsers), kalan eski satırlar (durum + fiyat geçmişi) saklanır ve çevrimi bozmaz (test_monitor).
 
 ## Test ve doğrulama

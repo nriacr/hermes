@@ -9,7 +9,7 @@
 
 - Kök neden: PIN oturumları bellekte tutulur; kayıt/yeniden başlatma Hermes'i yeniden başlatınca oturum silinir. İlerleme sayfası bittiğinde `settings` sayfasına dönüyordu (yalnız düğmeyle "ana ekran"a dönülebiliyordu), oturum olmadığı için kilit ekranı açılıyordu.
 - Sonra: kayıt ve yeniden başlat yönlendirmeleri her zaman `return_to_main=1` taşır; `render_restart_page` varsayılanı anasayfa (`return_to_main=0` ayarlar sayfasını seçer). `/restarting` ve `/settings/restarting` oturumsuz GET'e açıldı (yalnız ilerleme metni, hassas veri yok); `/settings`, `/statistics` ve tüm POST işlemleri PIN ister. Ingress ve public aynı yönlendiriciyi kullanır. Kullanılmayan `should_return_to_main` kaldırıldı.
-- Dosyalar: web/server.py, web/settings.py, ha-addon/config.yaml, constants.py (sürüm), CHANGELOG.md, tests/test_web.py, tests/test_web_access.py.
+- Dosyalar: web/server.py, web/settings.py, ha-addon/config.yaml, constants.py (sürüm), degisiklik-gecmisi.md, tests/test_web.py, tests/test_web_access.py.
 
 ## Test ve doğrulama
 

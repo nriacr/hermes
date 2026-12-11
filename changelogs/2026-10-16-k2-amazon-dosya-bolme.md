@@ -8,7 +8,7 @@
 
 - providers/amazon/__init__.py 676 → ~480 satır. Taşınanlar (kod değiştirilmeden): WatchRhythm + RhythmMixin (rhythm.py: due/busy/sweep/aralıklar), PageCacheMixin + önbellek sabitleri (pagecache.py), is_platform_seller/most_specific_matches/offers_from_search_results (matching.py). AmazonProvider mixin'leri miras alır; WatchRhythm, offers_from_search_results ve is_platform_seller paket yolundan hâlâ içe aktarılır.
 - Bilinçli olarak bölünmedi: iter_product ve read_search (iç içe durum; bölmek davranış riski taşır, K2 kapsamı dışı bırakıldı), monitor/cycle.py.
-- docs/ARCHITECTURE.md Amazon bölümü güncellendi.
+- docs/mimari.md Amazon bölümü güncellendi.
 
 ## Test ve doğrulama
 

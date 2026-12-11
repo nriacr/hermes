@@ -13,7 +13,7 @@
 ## Davranış ve dosyalar
 
 - Önceki: her okumada tam sıra. Sonraki: curl_cffi bir adresi başarıyla okuduysa aynı url'nin sonraki okuması önce yalnızca o adresle curl'ı dener (`curl_first`); başarısızlıkta adres unutulur ve tam özgün sıra aynen çalışır. Başlıklar, kimlik, curl oturumu (okuma başına yeni), okuma sayısı/sıklığı aynı. Yeni bağımlılık yok.
-- Dosyalar: `providers/hepsiburada/__init__.py` (`_curl_winner`, `_curl_first`, `note_attempt`), `tests/test_hepsiburada_warmup.py`, `CHANGELOG.md`, sürüm dosyaları.
+- Dosyalar: `providers/hepsiburada/__init__.py` (`_curl_winner`, `_curl_first`, `note_attempt`), `tests/test_hepsiburada_warmup.py`, `degisiklik-gecmisi.md`, sürüm dosyaları.
 - Beklenen etki: okuma başına 8 → 1 istek (başarılı durumda), yani Hepsiburada yaklaşık 224 → 28-30 istek/10 dk; bayt kazancı küçük (başarısız yanıtlar küçük): yaklaşık 0,5-1 MB/10 dk.
 
 ## Test

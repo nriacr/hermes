@@ -159,7 +159,7 @@ fiyatı ayrıştırır: `amazon/`, `hepsiburada/`, `trendyol.py`, `network.py`,
 `beymenclub.py`, `zara.py`, `hm.py`, `togg.py`, `ikea.py`. Yeni site
 eklerken mevcut okuyuculara dokunulmaz; yeni bir okuyucu yazılıp
 `providers/registry.py` dosyasına eklenir. Mimari ayrıntılar
-[`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) dosyasındadır.
+[`docs/mimari.md`](../docs/mimari.md) dosyasındadır.
 
 ## Geliştirme ve Kontrol
 
