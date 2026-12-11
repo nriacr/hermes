@@ -13,6 +13,8 @@ sonuç, gerçek kontrol ve yayın/kurulum bilgisi yeterlidir. Ayrıntı Git geç
 
 ## Yapılanlar
 
+- 2026-12-11 · Agent: Gemini · Hermes 4.49.4 (2db6114) canlı: Amazon yeni oturumda kayıtlı çerez yoksa önce ana sayfayı (`https://www.amazon.com.tr/`) ziyaret edip ziyaretçi çerezi alır (`client.py`: `_warm_homepage`), ana sayfa koruma döndürürse ürün isteğini atmaz. 934 test + `tools/check.sh` geçti; canlı 4.49.4 (`769724e3_hermes`) `started`, `healthy: true`, kart/durum/fiyat verisi korundu. Yedek: <yedek-kimliği> (günlük şifreli tam yedek). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 157594c.
+
 - 2026-12-11 · Agent: Claude · Codex üçüncü denetim (araç/belge; sürüm değişmedi, Pi'ye dokunulmadı): `backup_rpi.py` yaş sınırı yalnız sonlu ve pozitif sayı (nan/inf/negatif/0/metin reddedilir), en çok 36 saat; `read_runtime.py` adresi ilk HA çağrısından önce doğrular; yeni `tools/require_host.sh` kurucu ve geri yükleme betiğinde açıkça boş `HA_HOST`'u durdurur (ayarsızsa Alfred varsayılanı); yedek/geri alma ve 36 saat metni tekrarsız (Alfred tarifine bağlantı). `sh tools/check.sh` 931 test OK, bağlantı 0 kırık, sızıntı 0. Eski commit `d3645e1` geçmişte kalır (yalnız bundan sonrası kararı).
 
 - 2026-12-11 · Agent: Gemini · Hermes 4.49.3 (d3645e1) canlı: Amazon `IPv6 ↔ IPv4` geçişinde `curl_options` parametresi `Session.get()` yerine `Session(...)` kurucusuna taşındı, yazılımsal hataların (`TypeError` vb.) IP seçimi sıfırlaması engellendi ve gerçek `curl_cffi` imzası regresyon testi eklendi. 921 test + `tools/check.sh` geçti; canlı 4.49.3 (`769724e3_hermes`) `started`, `healthy: true`, kart/durum/fiyat verisi korundu. Yedek: <yedek-kimliği> (günlük şifreli tam yedek). Kod geri dönüşü: sh tools/prepare_code_rollback.sh 8070e78.
