@@ -1,5 +1,9 @@
 # Değişiklik günlüğü
 
+## 4.49.4
+
+- Amazon oturum çerezleri boşken yeni oturum ürün sayfasından önce ana sayfayı (`https://www.amazon.com.tr/`) açarak ziyaretçi çerezi alır.
+
 ## 4.49.3
 
 - Amazon `IPv6 ↔ IPv4` geçişinde oturum parametresinin yanlış yere verilmesinden kaynaklanan okuma hatası giderildi ve gerçek oturum imzasını doğrulayan test eklendi.

@@ -37,6 +37,7 @@ except ImportError:
 
 PROTECTION_MESSAGE = "Amazon bot koruması nedeniyle doğrulama (captcha) sayfası döndü."
 HOLD_MESSAGE = "Amazon engelden sonra molada; istek gönderilmedi."
+HOMEPAGE_URL = "https://www.amazon.com.tr/"
 # The Chrome release curl_cffi imitates (TLS, HTTP/2 and header order). The user agent and the
 # client hints below must name the same release; Linux matches the Pi's own network stack.
 IMPERSONATE = "chrome146"
@@ -470,6 +471,8 @@ class AmazonClient:
                 restored = load_cookies(self.curl_session, self.cookies_path, blocked_at)
                 if restored:
                     log(f"Amazon çerezleri geri yüklendi: adet={restored}")
+                elif self.cookies_path is not None:
+                    self._warm_homepage(timeout)
             try:
                 response = count_curl(self.curl_session.get(
                     url, headers=amazon_headers(), timeout=timeout, allow_redirects=True,
@@ -478,19 +481,7 @@ class AmazonClient:
                 addr = getattr(response, "primary_ip", "")
                 self._local.last_ip_family = ("ipv6" if ":" in addr else "ipv4") if (isinstance(addr, str) and addr) else ""
             except Exception as exc:
-                self._attach_transport(exc, getattr(exc, "response", None))
-                if (
-                    not isinstance(exc, (TypeError, AttributeError, ValueError, KeyError))
-                    and not is_protection_error(exc)
-                    and error_status(exc) is None
-                    and self.access.ip_family in {"ipv4", "ipv6"}
-                ):
-                    self.access.note_transport_fallback(self.access.ip_family)
-                    if self.curl_session is not None:
-                        try:
-                            self.curl_session.close()
-                        finally:
-                            self.curl_session = None
+                self._handle_curl_exception(exc)
                 raise
         else:
             response = self.requests_session.get(url, headers=amazon_headers(), timeout=timeout, allow_redirects=True)
@@ -499,6 +490,43 @@ class AmazonClient:
         except Exception as exc:
             self._attach_transport(exc, response)
             raise
+
+    def _handle_curl_exception(self, exc: Exception) -> None:
+        self._attach_transport(exc, getattr(exc, "response", None))
+        if (
+            not isinstance(exc, (TypeError, AttributeError, ValueError, KeyError))
+            and not is_protection_error(exc)
+            and error_status(exc) is None
+            and self.access.ip_family in {"ipv4", "ipv6"}
+        ):
+            self.access.note_transport_fallback(self.access.ip_family)
+            if self.curl_session is not None:
+                try:
+                    self.curl_session.close()
+                finally:
+                    self.curl_session = None
+
+    def _warm_homepage(self, timeout: int) -> None:
+        try:
+            response = count_curl(self.curl_session.get(
+                HOMEPAGE_URL, headers=amazon_headers(), timeout=timeout, allow_redirects=True,
+                impersonate=IMPERSONATE,
+            ), "amazon")
+            addr = getattr(response, "primary_ip", "")
+            self._local.last_ip_family = ("ipv6" if ":" in addr else "ipv4") if (isinstance(addr, str) and addr) else ""
+        except Exception as exc:
+            self._handle_curl_exception(exc)
+            raise
+        try:
+            checked_html(response, expect_search=False)
+        except Exception as exc:
+            self._attach_transport(exc, response)
+            raise
+        cookie_count = sum(1 for cookie in _cookie_jar(self.curl_session)
+                           if str(getattr(cookie, "domain", "")).endswith("amazon.com.tr"))
+        log(f"Amazon ana sayfa ısınması tamamlandı: çerez={cookie_count}")
+        if self.delay_range[1] > 0:
+            self.sleep(random.uniform(1.5, 3.0))
 
     @staticmethod
     def _attach_transport(exc, response):

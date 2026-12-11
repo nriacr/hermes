@@ -26,11 +26,14 @@ class FakeCurlSession:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = 0
+        self.urls = []
         self.cookies = requests.cookies.RequestsCookieJar()
         self.closed = False
 
-    def get(self, *_args, **_kwargs):
+    def get(self, *args, **_kwargs):
         self.calls += 1
+        if args:
+            self.urls.append(args[0])
         self.cookies.set("session-id", "keep-me")
         item = self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
         if isinstance(item, Exception):
@@ -185,4 +188,57 @@ class AmazonTransportTests(unittest.TestCase):
 
             save_json(cookies_path, [{"name": "legacy", "value": "1", "domain": ".amazon.com.tr", "path": "/"}])
             self.assertEqual(amazon_client.load_cookies(requests.Session(), cookies_path), 1)
+
+    def test_fresh_session_with_cookies_path_warms_homepage_once_before_product(self):
+        import tempfile
+        from pathlib import Path
+
+        curl = FakeCurlSession([
+            response(200, "<html>Amazon.com.tr ana sayfa</html>"),
+            response(200, "<html>Amazon ürün 1</html>"),
+            response(200, "<html>Amazon ürün 2</html>"),
+        ])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cookies_path = Path(tmpdir) / "cookies.json"
+            with patch.object(amazon_client, "curl_requests", curl_module(curl)):
+                with AmazonClient(cookies_path=cookies_path) as client:
+                    client.fetch(PRODUCT, 10)
+                    client.fetch("https://www.amazon.com.tr/dp/B000000002", 10)
+            self.assertEqual(
+                curl.urls,
+                [amazon_client.HOMEPAGE_URL, PRODUCT, "https://www.amazon.com.tr/dp/B000000002"],
+            )
+
+    def test_homepage_warmup_captcha_stops_before_product_request(self):
+        import tempfile
+        from pathlib import Path
+        from hermes.errors import BotProtectionHermesError
+
+        curl = FakeCurlSession([
+            response(200, '<html><form action="/errors/validateCaptcha"></form>Amazon</html>'),
+            response(200, "<html>Amazon ürün</html>"),
+        ])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cookies_path = Path(tmpdir) / "cookies.json"
+            with patch.object(amazon_client, "curl_requests", curl_module(curl)):
+                client = AmazonClient(cookies_path=cookies_path)
+                with self.assertRaises(BotProtectionHermesError):
+                    client.fetch(PRODUCT, 10)
+                client.close()
+            self.assertEqual(curl.urls, [amazon_client.HOMEPAGE_URL])
+
+    def test_restored_cookies_skip_homepage_warmup(self):
+        import tempfile
+        from pathlib import Path
+
+        curl = FakeCurlSession([response(200, "<html>Amazon ürün</html>")])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cookies_path = Path(tmpdir) / "cookies.json"
+            seed = requests.Session()
+            seed.cookies.set("session-id", "abc-123", domain=".amazon.com.tr", path="/")
+            amazon_client.save_cookies(seed, cookies_path)
+            with patch.object(amazon_client, "curl_requests", curl_module(curl)):
+                with AmazonClient(cookies_path=cookies_path) as client:
+                    client.fetch(PRODUCT, 10)
+            self.assertEqual(curl.urls, [PRODUCT])
 
