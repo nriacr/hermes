@@ -285,6 +285,7 @@ class AmazonClient:
         self.requests_session = CountedSession()
         _seed_session(self.requests_session)
         self.curl_session = None
+        self._session_ip_family: str = "auto"
         # When the current anonymous visitor (curl session) began; a later block retires it.
         self.identity_started_at = 0.0
         # Request budget (window, slow start) and the cookie jar that survives restarts.
@@ -451,13 +452,18 @@ class AmazonClient:
     def _http_read(self, url: str, timeout: int, expect_search: bool) -> str:
         if curl_requests is not None:
             blocked_at = self.access.last_block_at
-            if self.curl_session is not None and blocked_at is not None and blocked_at >= self.identity_started_at:
-                # The visitor Amazon marked is retired once the hold is over; the next one starts clean.
+            if self.curl_session is not None and (
+                (blocked_at is not None and blocked_at >= self.identity_started_at)
+                or self._session_ip_family != self.access.ip_family
+            ):
+                # The visitor Amazon marked is retired once the hold is over, or when the IP family switches.
                 self.curl_session.close()
                 self.curl_session = None
-                log("Amazon moladan sonra yeni bir anonim ziyaretçi olarak devam ediyor (eski çerezler bırakıldı).")
+                if blocked_at is not None and blocked_at >= self.identity_started_at:
+                    log("Amazon moladan sonra yeni bir anonim ziyaretçi olarak devam ediyor (eski çerezler bırakıldı).")
             if self.curl_session is None:
-                self.curl_session = curl_requests.Session()
+                self.curl_session = curl_requests.Session(**_ip_resolve_kwargs(self.access.ip_family))
+                self._session_ip_family = self.access.ip_family
                 self.curl_session.curl_infos = list(CURL_TIMINGS)
                 self.identity_started_at = self.access.wall()
                 _seed_session(self.curl_session)
@@ -467,14 +473,24 @@ class AmazonClient:
             try:
                 response = count_curl(self.curl_session.get(
                     url, headers=amazon_headers(), timeout=timeout, allow_redirects=True,
-                    impersonate=IMPERSONATE, **_ip_resolve_kwargs(self.access.ip_family),
+                    impersonate=IMPERSONATE,
                 ), "amazon")
                 addr = getattr(response, "primary_ip", "")
                 self._local.last_ip_family = ("ipv6" if ":" in addr else "ipv4") if (isinstance(addr, str) and addr) else ""
             except Exception as exc:
                 self._attach_transport(exc, getattr(exc, "response", None))
-                if not is_protection_error(exc) and error_status(exc) is None and self.access.ip_family in {"ipv4", "ipv6"}:
+                if (
+                    not isinstance(exc, (TypeError, AttributeError, ValueError, KeyError))
+                    and not is_protection_error(exc)
+                    and error_status(exc) is None
+                    and self.access.ip_family in {"ipv4", "ipv6"}
+                ):
                     self.access.note_transport_fallback(self.access.ip_family)
+                    if self.curl_session is not None:
+                        try:
+                            self.curl_session.close()
+                        finally:
+                            self.curl_session = None
                 raise
         else:
             response = self.requests_session.get(url, headers=amazon_headers(), timeout=timeout, allow_redirects=True)

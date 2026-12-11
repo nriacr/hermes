@@ -1,5 +1,9 @@
 # Değişiklik günlüğü
 
+## 4.49.3
+
+- Amazon `IPv6 ↔ IPv4` geçişinde oturum parametresinin yanlış yere verilmesinden kaynaklanan okuma hatası giderildi ve gerçek oturum imzasını doğrulayan test eklendi.
+
 ## 4.49.2
 
 - Amazon 35 dakikalık istek penceresi tavanı ölçülen blok eşiğinin altına çekildi (`240/250`, taban `180`).

@@ -710,3 +710,65 @@ class IpFamilySwitchingTests(unittest.TestCase):
         loaded.note_transport_fallback("ipv4")
         self.assertEqual(loaded.ip_family, "auto")
 
+    def test_curl_session_receives_ipresolve_not_get_and_programming_errors_do_not_reset_ip(self):
+        import inspect
+
+        real_curl = amazon_client.curl_requests
+        if real_curl is not None and amazon_client.CurlOpt is not None:
+            for family, expected in (("ipv4", 1), ("ipv6", 2)):
+                kwargs = amazon_client._ip_resolve_kwargs(family)
+                real_session = real_curl.Session(**kwargs)
+                try:
+                    self.assertEqual(real_session.curl_options[amazon_client.CurlOpt.IPRESOLVE], expected)
+                    sig = inspect.signature(real_session.request)
+                    for key in ("headers", "timeout", "allow_redirects", "impersonate"):
+                        self.assertIn(key, sig.parameters)
+                finally:
+                    real_session.close()
+
+        created_sessions = []
+        get_kwargs_seen = []
+
+        def ok_page():
+            page = requests.Response()
+            page.status_code = 200
+            page._content = b"<html>Amazon product</html>"
+            page.encoding = "utf-8"
+            page.primary_ip = "1.2.3.4"
+            return page
+
+        def make_session(**kwargs):
+            created_sessions.append(kwargs)
+            return SimpleNamespace(
+                cookies=requests.cookies.RequestsCookieJar(),
+                get=lambda *a, **k: (get_kwargs_seen.append(k), ok_page())[1],
+                close=lambda: None,
+            )
+
+        self.access.ip_family = "ipv4"
+        with patch.object(amazon_client, "curl_requests", SimpleNamespace(Session=make_session)):
+            with AmazonClient(access=self.access, sleep=self.fake.sleep) as client:
+                client.fetch("https://www.amazon.com.tr/dp/B000000001", 10)
+                self.assertEqual(len(created_sessions), 1)
+                self.assertIn("curl_options", created_sessions[0])
+                self.assertNotIn("curl_options", get_kwargs_seen[0])
+                # Switching family recreates the session with the new curl_options.
+                self.access.ip_family = "ipv6"
+                client.fetch("https://www.amazon.com.tr/dp/B000000002", 10)
+                self.assertEqual(len(created_sessions), 2)
+
+        def fail_type_error(*_a, **_k):
+            raise TypeError("bad kwarg")
+
+        self.access.ip_family = "ipv4"
+        bad_session = SimpleNamespace(
+            cookies=requests.cookies.RequestsCookieJar(),
+            get=fail_type_error,
+            close=lambda: None,
+        )
+        with patch.object(amazon_client, "curl_requests", SimpleNamespace(Session=lambda **_k: bad_session)):
+            with AmazonClient(access=self.access, sleep=self.fake.sleep) as client:
+                with self.assertRaises(TypeError):
+                    client.fetch("https://www.amazon.com.tr/dp/B000000003", 10)
+        self.assertEqual(self.access.ip_family, "ipv4")
+
