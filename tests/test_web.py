@@ -277,10 +277,11 @@ class RouterTests(DataFilesMixin, unittest.TestCase):
             self.assertIn(text, script)
 
     def test_unchanged_live_block_is_not_sent_again(self):
+        from hermes.constants import APP_VERSION
         first = json.loads(self.request("/live/statistics").payload)
         self.assertIn("html", first)
         again = json.loads(self.request(f"/live/statistics?v={first['v']}").payload)
-        self.assertEqual(again, {"v": first["v"], "same": True})
+        self.assertEqual(again, {"v": first["v"], "app": APP_VERSION, "same": True})
         self.assertIn("html", json.loads(self.request("/live/statistics?v=eski").payload))
 
     def test_unhealthy_monitor_answers_503(self):
@@ -1493,3 +1494,80 @@ class Paket1And2RegressionTests(DataFilesMixin, unittest.TestCase):
                                                       "quiet_hours_start": ["00:00"], "quiet_hours_end": ["08:00"]})
         self.assertTrue(timing_opts["quiet_hours_enabled"])
         self.assertEqual((timing_opts["quiet_hours_start"], timing_opts["quiet_hours_end"]), ("00:00", "08:00"))
+
+    def test_watch_sort_buttons_and_live_version_reload(self):
+        from hermes.constants import APP_VERSION
+        from hermes.web import assets
+
+        now = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+        fallen_pts = [(now - timedelta(days=2), 1000.0), (now - timedelta(days=1), 800.0)]
+        flat_pts = [(now - timedelta(days=2), 1000.0), (now - timedelta(days=1), 1000.0)]
+        risen_pts = [(now - timedelta(days=2), 1000.0), (now - timedelta(days=1), 1200.0)]
+
+        o_fall = dashboard.Offer(
+            row=price_row(product_title="Düşen", price="800 TL", target="700 TL", tracking_id="c-fall"),
+            seller="Amazon", title="Düşen", stock="", site="site-amazon",
+            price=Decimal("800"), target=Decimal("700"), low=Decimal("800"), high=Decimal("1000"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=fallen_pts,
+        )
+        o_flat = dashboard.Offer(
+            row=price_row(product_title="Sabit", price="1.000 TL", target="700 TL", tracking_id="c-flat"),
+            seller="Amazon", title="Sabit", stock="", site="site-amazon",
+            price=Decimal("1000"), target=Decimal("700"), low=Decimal("1000"), high=Decimal("1000"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=flat_pts,
+        )
+        o_rise = dashboard.Offer(
+            row=price_row(product_title="Artan", price="1.200 TL", target="700 TL", tracking_id="c-rise"),
+            seller="Amazon", title="Artan", stock="", site="site-amazon",
+            price=Decimal("1200"), target=Decimal("700"), low=Decimal("1000"), high=Decimal("1200"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=risen_pts,
+        )
+        g1_a = dashboard.Offer(
+            row=price_row(product_title="Grup A1", price="900 TL", target="800 TL", search_group="g1", search_group_label="Grup 1"),
+            seller="Amazon", title="Grup A1", stock="", site="site-amazon",
+            price=Decimal("900"), target=Decimal("800"), low=Decimal("900"), high=Decimal("900"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=flat_pts,
+        )
+        g1_b = dashboard.Offer(
+            row=price_row(product_title="Grup A2", price="950 TL", target="800 TL", search_group="g1", search_group_label="Grup 1"),
+            seller="Amazon", title="Grup A2", stock="", site="site-amazon",
+            price=Decimal("950"), target=Decimal("800"), low=Decimal("950"), high=Decimal("950"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=flat_pts,
+        )
+        g2_a = dashboard.Offer(
+            row=price_row(product_title="Grup B1", price="1.100 TL", target="800 TL", search_group="g2", search_group_label="Grup 2"),
+            seller="Amazon", title="Grup B1", stock="", site="site-amazon",
+            price=Decimal("1100"), target=Decimal("800"), low=Decimal("1100"), high=Decimal("1100"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=flat_pts,
+        )
+        g2_b = dashboard.Offer(
+            row=price_row(product_title="Grup B2", price="1.200 TL", target="800 TL", search_group="g2", search_group_label="Grup 2"),
+            seller="Amazon", title="Grup B2", stock="", site="site-amazon",
+            price=Decimal("1200"), target=Decimal("800"), low=Decimal("1200"), high=Decimal("1200"),
+            hit=False, warehouse=False, checked_at=now.isoformat(), points=flat_pts,
+        )
+
+        pane = dashboard.render_watch_pane([o_fall, o_flat, o_rise, g1_a, g1_b, g2_a, g2_b])
+        self.assertIn("<button type='button' class='ov-sort-btn' data-watch-sort='closest' aria-pressed='true'>Hedefe en yakın</button>", pane)
+        self.assertIn("<button type='button' class='ov-sort-btn' data-watch-sort='drop' aria-pressed='false'>En çok düşen</button>", pane)
+        self.assertNotIn("Varsayılan", pane)
+        self.assertNotIn("data-watch-sort='default'", pane)
+        self.assertIn("data-drop='20.00'", pane)
+        self.assertIn("data-drop='0.00'", pane)
+        self.assertIn("data-drop='-20.00'", pane)
+        self.assertIn("data-group-order='0'", pane)
+        self.assertIn("data-group-order='1'", pane)
+
+        page = dashboard.render_dashboard_page(".", {}).decode("utf-8")
+        self.assertIn(f"data-app-version='{APP_VERSION}'", page)
+
+        router = server.Router(FakeRuntime())
+        live_resp = router.handle(server.Request("GET", "/live/dashboard", ".", {}))
+        self.assertEqual(live_resp.status, 200)
+        live_json = json.loads(live_resp.payload.decode("utf-8"))
+        self.assertEqual(live_json.get("app"), APP_VERSION)
+
+        self.assertIn("sort: 'closest'", assets.OVERVIEW_SCRIPT)
+        self.assertIn(".ov-group", assets.OVERVIEW_SCRIPT)
+        self.assertIn("data.app !== appVersion", assets.LIVE_SCRIPT)
+        self.assertIn("window.location.reload()", assets.LIVE_SCRIPT)

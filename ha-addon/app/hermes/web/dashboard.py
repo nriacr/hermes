@@ -450,7 +450,7 @@ def render_tile(offer: Offer, tags: Optional[List[str]] = None, index: int = 0, 
     mover = ("fall" if movement < 0 else "rise") if movement is not None else ""
     classes = f"ov-tile {offer.site}{' ov-tile-depo' if offer.warehouse else ''}{' ov-mv' if mover else ''}"
     first_price = offer.points[0][1] if offer.points else float(offer.price)
-    drop_pct = max(0.0, (first_price - float(offer.price)) / first_price * 100) if first_price > 0 else 0.0
+    drop_pct = ((first_price - float(offer.price)) / first_price * 100) if first_price > 0 else 0.0
     extra = (
         (f" data-k='{key}'" if key else "")
         + (f" data-mv='{mover}'" if mover else "")
@@ -502,8 +502,7 @@ def render_watch_pane(offers: List[Offer], *, base: str = ".", pin_unlocked: boo
         "<div class='ov-tools-row'>"
         "<input type='search' class='ov-search' data-watch-search placeholder='Ürün ara...' aria-label='Takipteki üründe ara' autocomplete='off'>"
         "<div class='ov-sort-group' role='group' aria-label='Sıralama'>"
-        "<button type='button' class='ov-sort-btn' data-watch-sort='default' aria-pressed='true'>Varsayılan</button>"
-        "<button type='button' class='ov-sort-btn' data-watch-sort='closest' aria-pressed='false'>Hedefe en yakın</button>"
+        "<button type='button' class='ov-sort-btn' data-watch-sort='closest' aria-pressed='true'>Hedefe en yakın</button>"
         "<button type='button' class='ov-sort-btn' data-watch-sort='drop' aria-pressed='false'>En çok düşen</button>"
         "</div></div>"
     )
@@ -530,10 +529,10 @@ def render_watch_pane(offers: List[Offer], *, base: str = ".", pin_unlocked: boo
 
     first = movers + "".join(tile(offer, None, number) for number, offer in enumerate(singles))
     body = f"<div class='ov-tiles ov-list'>{first}</div>" if first else ""
-    for label, members in sections:
+    for group_index, (label, members) in enumerate(sections):
         tags = variant_labels([member.title for member in members])
         hidden = "" if any(id(member) not in used for member in members) else " hidden"
-        body += (f"<section class='ov-group'{hidden}><h3 class='ov-group-head {members[0].site}'><i></i><b title='{escape(label, quote=True)}'>{escape(label)}</b>"
+        body += (f"<section class='ov-group'{hidden} data-group-order='{group_index}'><h3 class='ov-group-head {members[0].site}'><i></i><b title='{escape(label, quote=True)}'>{escape(label)}</b>"
                  f"<span>{len(members)} sonuç</span></h3><div class='ov-tiles ov-list'>"
                  f"{''.join(tile(member, tag, number) for number, (member, tag) in enumerate(zip(members, tags, strict=False)))}</div></section>")
     return chips + tools + body
@@ -816,7 +815,8 @@ SHEET = ("<div class='ov-modal' id='ov-modal' hidden><div class='ov-sheet' id='o
 def live_region(base: str, endpoint: str, html: str) -> str:
     """A block whose contents the browser refreshes in place (see assets.LIVE_SCRIPT)."""
     return (f"<div id='live-region' data-live-url='{escape(link(base, endpoint), quote=True)}' "
-            f"data-live-interval='{LIVE_INTERVAL_SECONDS[endpoint.split('?')[0]]}'>{html}</div>")
+            f"data-live-interval='{LIVE_INTERVAL_SECONDS[endpoint.split('?')[0]]}' "
+            f"data-app-version='{escape(APP_VERSION, quote=True)}'>{html}</div>")
 
 
 # The page and its first live refresh ask within moments; both get one build. Nothing older is shown.

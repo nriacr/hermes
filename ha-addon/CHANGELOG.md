@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 4.49.1
+
+- Ana sayfa `Takipte` sıralama düğmeleri sadeleştirildi: `Varsayılan` kaldırıldı, açılışta `Hedefe en yakın` etkin gelir ve `En çok düşen` ile geçişte hem tekil kartlar hem çoklu gruplar iki yönde yeniden sıralanır; `data-drop` artık fiyat artışlarında `0`'a kesilmez.
+- Canlı yenileme (`live.js`) sunucu sürümü değiştiğinde açık tarayıcı sekmesini/kısayolunu otomatik yeniler.
+
 ## 4.49.0
 
 - **Paket 1 (Hızlı Düzeltmeler & Akıllı Bildirim):** Fırsat Geçmişi'nde akıllı düşüş etiketi ve süre hesabı düzeltildi, 1.000 TL altı grafik ekseni `TL` olarak gösterilmeye başlandı, Düşüştekiler/Yükseliştekiler bölümünde aynı kartın renkleri yerine kart çeşitliliği sağlandı, 7 ve 30 günlük İstatistik sayfası SQLite özetlemeyle hızlandırıldı ve Pushover bildirimlerine 90 günlük ortalama / tarihi dip bağlamı eklendi.

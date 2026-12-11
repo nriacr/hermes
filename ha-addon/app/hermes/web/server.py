@@ -343,7 +343,7 @@ class Router:
             # The browser sends the version it shows; an unchanged block is not sent again
             # (keeps refreshes small while nothing changed).
             version = hashlib.sha256(html.encode("utf-8")).hexdigest()[:16]
-            data = {"v": version, "same": True} if request.params.get("v", [""])[0] == version else {"v": version, "html": html}
+            data = {"v": version, "app": APP_VERSION, "same": True} if request.params.get("v", [""])[0] == version else {"v": version, "app": APP_VERSION, "html": html}
             return Response(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         if path in ASSETS:
             response = ASSETS[path](request)

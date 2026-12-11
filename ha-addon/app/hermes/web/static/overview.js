@@ -1,5 +1,5 @@
 (() => {
-  const state = { tab: 'watch', filter: 'all', search: '', sort: 'default' };
+  const state = { tab: 'watch', filter: 'all', search: '', sort: 'closest' };
   const modal = document.getElementById('ov-modal');
   const sheet = document.getElementById('ov-sheet');
   const region = document.getElementById('live-region');
@@ -16,7 +16,7 @@
     const searchInput = region.querySelector('[data-watch-search]');
     if (searchInput && searchInput.value !== state.search) searchInput.value = state.search;
     const query = state.search.trim().toLowerCase();
-    const customView = Boolean(query) || state.sort !== 'default';
+    const customView = Boolean(query) || state.sort !== 'closest';
     // The list opens with a row of the biggest falls and a row of the biggest rises of the chosen site, each offer
     // once; those cards leave the rest of the list.
     const used = new Set();
@@ -34,19 +34,41 @@
       const textOk = !query || (tile.textContent || '').toLowerCase().includes(query);
       tile.hidden = !siteOk || !textOk || (!customView && used.has(tile.dataset.k));
     });
-    if (state.sort !== 'default') {
-      region.querySelectorAll('.ov-list').forEach((list) => {
-        const tiles = [...list.querySelectorAll(':scope > .ov-tile:not(.ov-mv)')];
-        if (tiles.length < 2) return;
-        tiles.sort((a, b) => {
-          if (state.sort === 'closest') return parseFloat(a.dataset.gap || '0') - parseFloat(b.dataset.gap || '0');
-          if (state.sort === 'drop') return parseFloat(b.dataset.drop || '0') - parseFloat(a.dataset.drop || '0');
-          return parseInt(a.dataset.order || '0', 10) - parseInt(b.dataset.order || '0', 10);
-        });
-        tiles.forEach((tile) => list.appendChild(tile));
+    const num = (el, key, fallback = 0) => {
+      const v = parseFloat(el.dataset[key]);
+      return Number.isFinite(v) ? v : fallback;
+    };
+    const ord = (el, key) => parseInt(el.dataset[key] || '0', 10) || 0;
+    region.querySelectorAll('.ov-list').forEach((list) => {
+      const tiles = [...list.querySelectorAll(':scope > .ov-tile:not(.ov-mv)')];
+      if (tiles.length < 2) return;
+      tiles.sort((a, b) => {
+        if (state.sort === 'drop') return num(b, 'drop') - num(a, 'drop') || num(a, 'gap') - num(b, 'gap') || ord(a, 'order') - ord(b, 'order');
+        return num(a, 'gap') - num(b, 'gap') || ord(a, 'order') - ord(b, 'order');
       });
-    }
+      tiles.forEach((tile) => list.appendChild(tile));
+    });
     region.querySelectorAll('.ov-group').forEach((group) => { group.hidden = !group.querySelector('.ov-tile:not([hidden])'); });
+    const watchPane = region.querySelector('[data-pane="watch"]');
+    if (watchPane) {
+      const groups = [...watchPane.querySelectorAll(':scope > .ov-group')];
+      if (groups.length >= 2) {
+        const metrics = new Map(groups.map((group) => {
+          const visible = [...group.querySelectorAll(':scope .ov-tile:not(.ov-mv):not([hidden])')];
+          const tiles = visible.length ? visible : [...group.querySelectorAll(':scope .ov-tile:not(.ov-mv)')];
+          const maxDrop = tiles.length ? Math.max(...tiles.map((t) => num(t, 'drop', -Infinity))) : -Infinity;
+          const minGap = tiles.length ? Math.min(...tiles.map((t) => num(t, 'gap', Infinity))) : Infinity;
+          return [group, { maxDrop, minGap, groupOrder: ord(group, 'groupOrder') }];
+        }));
+        groups.sort((a, b) => {
+          const ma = metrics.get(a);
+          const mb = metrics.get(b);
+          if (state.sort === 'drop') return mb.maxDrop - ma.maxDrop || ma.minGap - mb.minGap || ma.groupOrder - mb.groupOrder;
+          return ma.minGap - mb.minGap || ma.groupOrder - mb.groupOrder;
+        });
+        groups.forEach((group) => watchPane.appendChild(group));
+      }
+    }
   };
   const close = () => { modal.hidden = true; sheet.innerHTML = ''; document.documentElement.style.overflow = ''; };
   const open = (card) => {
@@ -96,7 +118,7 @@
     }
     if (target.closest('#ov-sheet')) return;
     const sortBtn = target.closest('[data-watch-sort]');
-    if (sortBtn) { state.sort = sortBtn.dataset.watchSort || 'default'; return apply(); }
+    if (sortBtn) { state.sort = sortBtn.dataset.watchSort || 'closest'; return apply(); }
     const tab = target.closest('[data-tab]');
     if (tab) {
       // While the row is pinned, a new tab starts at its own top instead of mid-list.

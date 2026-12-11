@@ -2,6 +2,7 @@
   const region = document.getElementById('live-region');
   if (!region || !window.fetch) return;
   const url = region.dataset.liveUrl;
+  const appVersion = region.dataset.appVersion || '';
   let busy = false;
   let version = '';
   const refresh = async () => {
@@ -14,6 +15,10 @@
       const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}${query}`, { cache: 'no-store', signal: controller?.signal });
       if (!response.ok) return;
       const data = await response.json();
+      if (appVersion && data.app && data.app !== appVersion) {
+        window.location.reload();
+        return;
+      }
       if (data.same || typeof data.html !== 'string') return;
       const open = new Set([...region.querySelectorAll('details[data-key][open]')].map((item) => item.dataset.key));
       const scroll = window.scrollY;
