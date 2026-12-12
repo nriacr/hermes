@@ -10,7 +10,7 @@ case "$first" in
   "Pull "*" from Home Assistant"*) exit 0 ;;
 esac
 
-if printf '%s\n' "$clean" | grep -qiE '\(Agent:[[:space:]]*[^)]+\)|^Agent:[[:space:]]*[[:graph:]]+'; then
+if printf '%s\n' "$clean" | grep -qiE '\(Agent:[[:space:]]*[^)]+\)|^(Agent|Co-Authored-By):[[:space:]]*[[:graph:]]+'; then
   exit 0
 fi
 
