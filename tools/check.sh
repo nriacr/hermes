@@ -14,3 +14,6 @@ export RUFF_CACHE_DIR
 "$PYTHON" -m compileall -q ha-addon/app tests
 "$RUFF" check ha-addon/app tests
 "$PYTHON" -m unittest discover --start-directory tests --top-level-directory tests
+
+# Alfred ortak yapı kuralları (modüler + kompakt)
+python3 "${ALFRED_DIR:-$(dirname "$0")/../..}/tools/yapi-kontrol.py" "$(dirname "$0")/.."
