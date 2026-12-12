@@ -1,0 +1,4 @@
+#!/bin/sh
+# Alfred ortak yapı kuralları (kancayı bir kez kur: git config core.hooksPath .githooks)
+ALFRED_DIR="${ALFRED_DIR:-$(git rev-parse --show-toplevel)/..}"
+python3 "$ALFRED_DIR/tools/yapi-kontrol.py" "$(git rev-parse --show-toplevel)"
