@@ -1,0 +1,18 @@
+#!/bin/sh
+# Commit mesajında ajan/yazar izi denetimi (tarifler/git-ve-adlandirma.md).
+set -eu
+msg_file="${1:?commit mesaj dosyası gerekli}"
+clean="$(grep -v '^[[:space:]]*#' "$msg_file" | sed '/^[[:space:]]*$/d' || true)"
+first="$(printf '%s\n' "$clean" | head -n 1)"
+
+case "$first" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*) exit 0 ;;
+  "Pull "*" from Home Assistant"*) exit 0 ;;
+esac
+
+if printf '%s\n' "$clean" | grep -qiE '\(Agent:[[:space:]]*[^)]+\)|^Agent:[[:space:]]*[[:graph:]]+'; then
+  exit 0
+fi
+
+echo "HATA: Commit mesajı hangi ajan/kişinin yazdığını belirtmeli: sonuna '(Agent: Gemini|Claude|Codex|Nuri)' ekleyin." >&2
+exit 1

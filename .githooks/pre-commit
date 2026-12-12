@@ -1,4 +1,10 @@
 #!/bin/sh
 # Alfred ortak yapı kuralları (kancayı bir kez kur: git config core.hooksPath .githooks)
-ALFRED_DIR="${ALFRED_DIR:-$(git rev-parse --show-toplevel)/..}"
-python3 "$ALFRED_DIR/tools/yapi-kontrol.py" "$(git rev-parse --show-toplevel)"
+set -eu
+TOP="$(git rev-parse --show-toplevel)"
+ALFRED_DIR="${ALFRED_DIR:-$TOP/..}"
+[ -f "$ALFRED_DIR/tools/yapi-kontrol.py" ] || {
+  echo "HATA: $ALFRED_DIR/tools/yapi-kontrol.py bulunamadı; alfred deposunu yanına klonlayın veya ALFRED_DIR=/yol/alfred verin." >&2
+  exit 1
+}
+exec python3 "$ALFRED_DIR/tools/yapi-kontrol.py" "$TOP"
