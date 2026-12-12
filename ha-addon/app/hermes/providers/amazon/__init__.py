@@ -234,17 +234,27 @@ class AmazonProvider(RhythmMixin, PageCacheMixin, Provider):
         rhythm.main_cycle = self.cycle_no
         with self._busy_lock:
             self.busy[key] = now
+        priority_seconds = self.category_interval(watch)
         if self.is_search_url(watch.url):
+            self.client.priority_seconds = priority_seconds
             try:
                 found = self.read_search(watch, ctx, outcome)
             except BaseException:
+                self.client.priority_seconds = None
                 with self._busy_lock:
                     self.busy.pop(key, None)
                 raise
-            return self._exclusive(key, found)
+            return self._exclusive(key, self._with_priority(priority_seconds, found))
         depo = ctx.lane == DEPO_LANE
-        reads = self._read_product(watch, ctx, outcome, rhythm)
+        reads = self._with_priority(priority_seconds, self._read_product(watch, ctx, outcome, rhythm))
         return self._exclusive(key, self._in_lane(MAIN_LANE, reads) if depo else reads)
+
+    def _with_priority(self, priority_seconds: int, reads):
+        self.client.priority_seconds = priority_seconds
+        try:
+            yield from reads
+        finally:
+            self.client.priority_seconds = None
 
     def _in_lane(self, lane: str, reads):
         """Run a generator in a lane: the client counts its requests for that lane, and the Depo lane reads fresh pages."""

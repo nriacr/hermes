@@ -87,7 +87,8 @@ class RhythmMixin:
         return normalize_priority(getattr(watch, "priority", None)) == DEFAULT_PRIORITY
 
     def main_interval(self, watch: WatchRule) -> float:
-        return self.category_interval(watch) * self.client.access.speed_factor()
+        interval = self.category_interval(watch)
+        return interval * self.client.access.interval_multiplier(interval)
 
     def sweep_interval(self, watch: WatchRule) -> float:
         """How soon a whole family or search page is read again: the card's interval."""

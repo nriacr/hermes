@@ -336,12 +336,14 @@ class AmazonCategoryRhythmTests(AmazonTestCase):
 
     def test_a_block_wave_stretches_every_interval_and_they_return_by_themselves(self):
         rule = watch(url=ROOT, priority="cycle")
+        slow_rule = watch(url=ROOT, priority="15m")
         self.first_read(rule, "100,00")
         access = self.client.access
-        site_block(access)  # x2
-        self.assertEqual(self.provider.main_interval(rule), 2 * PRIORITY_INTERVAL_SECONDS["1m"])
-        self.assertFalse(self.due_after(rule, 2 * PRIORITY_INTERVAL_SECONDS["1m"] - 1))
-        self.assertTrue(self.due_after(rule, 2 * PRIORITY_INTERVAL_SECONDS["1m"]))
+        site_block(access)  # x1.5 slowdown -> 1.25x for fast (1m), 1.75x for slow (15m)
+        self.assertEqual(self.provider.main_interval(rule), 1.25 * PRIORITY_INTERVAL_SECONDS["1m"])
+        self.assertEqual(self.provider.main_interval(slow_rule), 1.75 * PRIORITY_INTERVAL_SECONDS["15m"])
+        self.assertFalse(self.due_after(rule, 1.25 * PRIORITY_INTERVAL_SECONDS["1m"] - 1))
+        self.assertTrue(self.due_after(rule, 1.25 * PRIORITY_INTERVAL_SECONDS["1m"]))
         access.slowdown_since -= AMAZON_SLOWDOWN_RECOVER_SECONDS  # a clean stretch passes
         self.assertEqual(self.provider.main_interval(rule), PRIORITY_INTERVAL_SECONDS["1m"])
 

@@ -404,6 +404,25 @@ class ProtectionGuardTests(CycleTestCase):
         state_ops.note_guard(state, self.SITE, "İki", BotProtectionHermesError("captcha"))
         self.assertEqual(state["_meta"]["amazon_protection"][self.SITE], before)
 
+    def test_unreadable_page_after_cooldown_does_not_clear_protection_guard(self):
+        from hermes.errors import EmptySearchResultsHermesError, HermesError
+        rule = watch("Bir", "https://www.amazon.com.tr/s?k=usb-c")
+        with patch.object(AmazonProvider, "read", side_effect=reader(BotProtectionHermesError("Amazon captcha"))):
+            state = self.run_later(config([rule]))
+        self.assertIn(self.SITE, state["_meta"]["amazon_protection"])
+        # Advance past cooldown: an unreadable page (HermesError) must NOT clear the guard.
+        state["_meta"]["amazon_protection"][self.SITE]["retry_after"] = (
+            datetime.now(timezone.utc) - timedelta(seconds=10)
+        ).isoformat()
+        self.data.write_state(state)
+        with patch.object(AmazonProvider, "read", side_effect=reader(HermesError("boş sayfa"))):
+            state = self.run_later(config([rule]))
+        self.assertIn(self.SITE, state["_meta"]["amazon_protection"])
+        # A genuine empty search (normal_empty) proves access recovered and clears the guard.
+        with patch.object(AmazonProvider, "read", side_effect=reader(EmptySearchResultsHermesError("boş arama"))):
+            state = self.run_later(config([rule]))
+        self.assertNotIn(self.SITE, state["_meta"]["amazon_protection"])
+
     def test_a_site_wide_block_keeps_the_blocked_watchs_last_rows_too(self):
         rule = watch("Bir", "https://www.amazon.com.tr/dp/B000000001", target="100000")
         good = [OfferResult("Apple iPhone 17", Decimal("90000"), "Amazon.com.tr", rule.url)]

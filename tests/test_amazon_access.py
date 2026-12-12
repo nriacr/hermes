@@ -148,15 +148,16 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.assertTrue(self.access.lowered)
         self.assertTrue(any("eşik=280" in line and "300 → 238" in line for line in LOG_LINES))
 
-    def test_a_later_block_records_its_threshold_but_never_lowers_the_limit_again(self):
+    def test_a_later_block_adapts_limit_continuously_using_aimd(self):
         self.use_window(280)
         site_block(self.access)
+        self.assertEqual(self.access.limit, 238)
         self.access.request_finished(False, "B000000003")
         self.access.starts.clear()
         self.use_window(100)
         site_block(self.access)
         self.assertEqual(self.access.threshold, 100)
-        self.assertEqual(self.access.limit, 238)
+        self.assertEqual(self.access.limit, 90)
 
     def test_blocks_of_one_episode_do_not_touch_the_threshold_again(self):
         self.use_window(250)
@@ -166,11 +167,27 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.access.request_finished(True, "B000000004")
         self.assertEqual(self.access.threshold, 250)
 
-    def test_the_limit_has_a_floor_of_180(self):
+    def test_the_limit_has_a_floor_of_90(self):
+        self.access.limit = 92
         self.use_window(10)
         site_block(self.access)
-        self.assertEqual(self.access.limit, 180)
-        self.assertEqual(AMAZON_WINDOW_MIN_LIMIT, 180)
+        self.assertEqual(self.access.limit, 90)
+        self.assertEqual(AMAZON_WINDOW_MIN_LIMIT, 90)
+
+    def test_low_volume_block_only_nudges_limit_gently(self):
+        self.use_window(10)
+        site_block(self.access)
+        self.assertEqual(self.access.limit, 285)
+
+    def test_repeated_high_volume_blocks_keep_lowering_limit_down_to_floor(self):
+        self.use_window(260)
+        site_block(self.access)
+        self.assertEqual(self.access.limit, 221)
+        self.access.request_finished(False, "B000000003")
+        self.access.starts.clear()
+        self.use_window(200)
+        site_block(self.access)
+        self.assertEqual(self.access.limit, 170)
 
     def test_the_limit_rises_again_after_the_block(self):
         self.use_window(260)
@@ -187,7 +204,7 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.use_window(280)
         self.access.request_finished(True, "B000000001")
         self.assertEqual((self.access.limit, self.access.threshold, self.access.lowered), (238, 280, True))
-        self.assertEqual(self.access.gap_multiplier(), 2.0)
+        self.assertEqual(self.access.gap_multiplier(), 3.0)
         self.assertEqual(self.access.last_block_at, self.fake.now)
 
     def test_after_a_block_requests_are_held_back_for_the_first_pause_step(self):
@@ -218,19 +235,23 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.fake.advance(AMAZON_START_SLOW_SECONDS + 1)
         self.assertEqual(self.access.speed_factor(), 1.0)
         site_block(self.access)
-        self.assertEqual(self.access.speed_factor(), 2.0)
+        self.assertEqual(self.access.speed_factor(), 1.5)
         self.fake.advance(AMAZON_SLOWDOWN_RECOVER_SECONDS - 1)
-        self.assertEqual(self.access.speed_factor(), 2.0)
+        self.assertEqual(self.access.speed_factor(), 1.5)
         self.fake.advance(2)
         self.assertEqual(self.access.speed_factor(), 1.0)
         self.assertTrue(any("normal hıza döndü" in line for line in LOG_LINES))
 
-    def test_a_second_wave_doubles_again_but_never_beyond_the_maximum(self):
+    def test_a_second_wave_steps_up_gently_and_caps_at_maximum(self):
         site_block(self.access)
+        self.assertEqual(self.access.speed_factor(), 1.5)
         self.access.request_finished(False, "B000000009")  # a success ends the wave
         self.fake.advance(60)
         site_block(self.access)
-        self.assertEqual(self.access.speed_factor(), 4.0)
+        self.assertEqual(self.access.speed_factor(), 2.25)
+        self.access.request_finished(False, "B000000009")
+        site_block(self.access)
+        self.assertEqual(self.access.speed_factor(), 3.38)
         self.access.request_finished(False, "B000000009")
         site_block(self.access)
         self.assertEqual(self.access.speed_factor(), AMAZON_SLOWDOWN_MAX)
@@ -239,13 +260,44 @@ class AdaptiveLimitTests(unittest.TestCase):
         site_block(self.access)
         self.access.request_finished(False, "B000000009")
         self.fake.advance(60)
-        site_block(self.access)  # x4
+        site_block(self.access)  # x2.25
         self.fake.advance(AMAZON_SLOWDOWN_RECOVER_SECONDS - 1)
-        self.assertEqual(self.access.speed_factor(), 4.0)
+        self.assertEqual(self.access.speed_factor(), 2.25)
         self.fake.advance(2)
-        self.assertEqual(self.access.speed_factor(), 2.0)
+        self.assertEqual(self.access.speed_factor(), 1.5)
         self.fake.advance(AMAZON_SLOWDOWN_RECOVER_SECONDS)
         self.assertEqual(self.access.speed_factor(), 1.0)
+
+    def test_window_brake_factor_ramps_proactively_before_limit(self):
+        self.access.limit = 100
+        self.use_window(50)
+        self.assertEqual(self.access.window_brake_factor(), 1.0)
+        self.access.starts.clear()
+        self.use_window(75)
+        self.assertGreater(self.access.window_brake_factor(), 1.0)
+        self.assertLessEqual(self.access.window_brake_factor(), 1.8)
+        self.access.starts.clear()
+        self.use_window(95)
+        self.assertGreater(self.access.window_brake_factor(), 1.8)
+        self.assertLessEqual(self.access.window_brake_factor(), 3.0)
+
+    def test_fast_priority_gets_reserved_window_and_lighter_braking_than_slow_priority(self):
+        self.fake.advance(AMAZON_START_SLOW_SECONDS + 1)
+        self.access.limit = 100
+        self.assertEqual(self.access.limit_for("", priority_seconds=60), 88)
+        self.assertEqual(self.access.limit_for("", priority_seconds=900), 80)
+        self.use_window(95)
+        self.assertLess(self.access.interval_multiplier(60), self.access.interval_multiplier(900))
+        self.assertLess(self.access.gap_multiplier(60), self.access.gap_multiplier(900))
+
+    def test_non_protection_error_does_not_close_block_episode(self):
+        self.use_window(200)
+        site_block(self.access)
+        self.assertTrue(self.access.episode_open)
+        self.access.request_finished(False, "B000000003", succeeded=False)
+        self.assertTrue(self.access.episode_open)
+        self.access.request_finished(False, "B000000003", succeeded=True)
+        self.assertFalse(self.access.episode_open)
 
     def test_the_page_processing_between_two_requests_counts_towards_the_random_wait(self):
         clock = [100.0]
@@ -274,7 +326,7 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.fake.advance(AMAZON_START_SLOW_SECONDS + 1)
         self.assertEqual(self.access.gap_multiplier(), 1.0)
         site_block(self.access)
-        self.assertEqual(self.access.gap_multiplier(), 2.0)
+        self.assertEqual(self.access.gap_multiplier(), 1.5)
         self.fake.advance(AMAZON_SLOWDOWN_RECOVER_SECONDS)
         self.assertEqual(self.access.gap_multiplier(), 1.0)
 
@@ -284,7 +336,7 @@ class AdaptiveLimitTests(unittest.TestCase):
         site_block(access)
         self.fake.advance(120)
         restarted = access_with(self.fake, path)
-        self.assertEqual(restarted.speed_factor(), 2.0)
+        self.assertEqual(restarted.speed_factor(), 1.5)
         self.fake.advance(AMAZON_SLOWDOWN_RECOVER_SECONDS)
         self.assertEqual(restarted.speed_factor(), 1.0)
 
@@ -327,7 +379,7 @@ class AdaptiveLimitTests(unittest.TestCase):
 
     def test_the_sweep_steps_aside_while_the_depo_lane_waits_for_a_slot(self):
         waits = []
-        self.access.limit_for = lambda lane="": 100
+        self.access.limit_for = lambda lane="", priority_seconds=None: 100
         self.access._main_waiting = 1
 
         def sleep(seconds):
@@ -347,14 +399,14 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.use_window(300)
         site_block(self.access)
         stored = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual((stored["schema"], stored["limit"], stored["threshold"], stored["lowered"]), (3, 255, 300, True))
+        self.assertEqual((stored["schema"], stored["limit"], stored["threshold"], stored["lowered"]), (4, 255, 300, True))
         self.fake.advance(120)
         restarted = access_with(self.fake, self.path)
         self.assertEqual((restarted.limit, restarted.threshold, restarted.lowered), (255, 300, True))
         self.assertEqual(restarted.gap_multiplier(), 2.0)
 
     def test_shipped_limits(self):
-        self.assertEqual((amazon_constants.AMAZON_WINDOW_START_LIMIT, amazon_constants.AMAZON_WINDOW_MAX_LIMIT), (240, 250))
+        self.assertEqual((amazon_constants.AMAZON_WINDOW_START_LIMIT, amazon_constants.AMAZON_WINDOW_MAX_LIMIT), (200, 260))
 
     def test_the_lowered_limit_of_3_3_0_is_reset_to_300(self):
         self.path.write_text(json.dumps({"limit": 119, "threshold": 141, "frozen": True, "last_raise_at": 1.0,
@@ -703,7 +755,7 @@ class IpFamilySwitchingTests(unittest.TestCase):
         self.assertEqual(self.access.hold_remaining(), AMAZON_BLOCK_HOLD_SECONDS)
 
     def test_stored_high_limit_clamps_to_ceiling_and_transport_error_resets_to_auto(self):
-        save_json(self.path, {"schema": 3, "limit": 542, "ip_family": "ipv4"})
+        save_json(self.path, {"schema": 4, "limit": 542, "ip_family": "ipv4"})
         loaded = access_with(self.fake, self.path)
         self.assertEqual(loaded.limit, amazon_constants.AMAZON_WINDOW_MAX_LIMIT)
         self.assertEqual(loaded.ip_family, "ipv4")

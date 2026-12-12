@@ -2,7 +2,7 @@ import os
 import secrets
 from pathlib import Path
 
-APP_VERSION = "4.49.4"
+APP_VERSION = "4.49.5"
 PROCESS_BOOT_ID = secrets.token_hex(6)
 
 # Persistent add-on data. File names are a public interface: 2.x releases read
@@ -133,29 +133,38 @@ def site_priority(value, site) -> str:
 # blocks came from Hermes' mixed-up browser identity (fixed in 3.6.0) and not from volume,
 # 3.7.0 keeps the pause short and lets the speed governor below do the careful part.
 PROTECTION_PAUSE_LADDER_SECONDS = (5 * 60, 10 * 60, 20 * 60, 30 * 60)
-# Speed governor (3.7.0): a block wave doubles every category's reading interval (x2, then x4
-# on the next wave, never more); every clean AMAZON_SLOWDOWN_RECOVER_SECONDS halves it again
-# until the normal speed is back. Speed stays the goal: nothing else slows reads down.
+# Speed governor (3.7.0, dynamic AIMD in 4.49.5): a block wave scales every
+# category's reading interval gently (x1.5, at most x4); each clean
+# AMAZON_SLOWDOWN_RECOVER_SECONDS steps it back until normal speed returns.
+AMAZON_SLOWDOWN_STEP = 1.5
 AMAZON_SLOWDOWN_MAX = 4.0
-AMAZON_SLOWDOWN_RECOVER_SECONDS = 10 * 60
+AMAZON_SLOWDOWN_RECOVER_SECONDS = 15 * 60
 # For ten minutes after every start the minimum gap between requests doubles.
 AMAZON_START_SLOW_SECONDS = 10 * 60
 AMAZON_START_SLOW_FACTOR = 2.0
-# Rolling request window (3.8.3: starts at 500, up to 700, because 41 clean hours at 6 requests/min and the
-# red category's search rounds need more room than the old 300; the speed governor handles real blocks): starts at 500 in 35 minutes, +5 % after every clean
-# hour whose window reached 80 % of the limit, never above 500. A block lowers
-# the limit to 85 % of the window count it happened at and freezes it there.
+# Rolling request window (35 minutes): starts at 200, adapts dynamically (AIMD)
+# between 90 and 260, and brakes proactively as the window fills up.
 AMAZON_WINDOW_SECONDS = 35 * 60
-AMAZON_WINDOW_START_LIMIT = 240
-AMAZON_WINDOW_MIN_LIMIT = 180
-AMAZON_WINDOW_MAX_LIMIT = 250
+AMAZON_WINDOW_START_LIMIT = 200
+AMAZON_WINDOW_MIN_LIMIT = 90
+AMAZON_WINDOW_MAX_LIMIT = 260
 AMAZON_IP_SWITCH_HOLD_SECONDS = 30
 AMAZON_IP_SWITCH_COOLDOWN_SECONDS = 60
 AMAZON_IP_FAMILY_COOLDOWN_SECONDS = 30 * 60
 AMAZON_WINDOW_RAISE_EVERY_SECONDS = 60 * 60
 AMAZON_WINDOW_RAISE_FACTOR = 1.05
-AMAZON_WINDOW_RAISE_MIN_USE = 0.8
+AMAZON_WINDOW_RAISE_MIN_USE = 0.75
 AMAZON_WINDOW_THRESHOLD_FACTOR = 0.85
+AMAZON_WINDOW_ADAPT_DECAY = 0.90
+AMAZON_WINDOW_LOW_VOL_DECAY = 0.95
+AMAZON_BRAKE_START_RATIO = 0.65
+AMAZON_BRAKE_HIGH_RATIO = 0.85
+AMAZON_BRAKE_MID_FACTOR = 1.8
+AMAZON_BRAKE_MAX_FACTOR = 3.0
+AMAZON_FAST_PRIORITY_MAX_SECONDS = 180
+AMAZON_SLOW_WINDOW_SHARE = 0.80
+AMAZON_FAST_INTERVAL_BRAKE_WEIGHT = 0.5
+AMAZON_SLOW_INTERVAL_BRAKE_WEIGHT = 1.5
 # 3.3.1: a block lowers the limit only once (never below 200) and the limit may rise again
 # after every clean hour. The first 3.3.0 night showed that blocks do not follow the request
 # count (one came at 0.2 requests/min), so a limit that fell with every block only starved

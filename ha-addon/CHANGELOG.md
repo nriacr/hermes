@@ -1,5 +1,11 @@
 # Değişiklik günlüğü
 
+## 4.49.5
+
+- Amazon dinamik hız ve proaktif frenleme kontrolü: 35 dakikalık pencere doldukça (`%65–%100`) engele çarpmadan önce kademeli fren uygulanır; engel sonrası pencere sınırı sürekli AIMD (`90–260`) ile uyarlanır ve hız kademesi daha yumuşak (`1,5×`, 15 dk) adımlanır.
+- Düşük tarama süreli (`1 dk`, `3 dk`) Amazon kartları baskı altında hem pencere kotasında hem bekleme/aralık frenlemesinde yavaş kartlara göre önceliklendirilir.
+- Mola sonrası boş/okunamayan sayfa hatalarının site koruma sayacını sıfırlaması ve bekleme merdivenini bozması giderildi.
+
 ## 4.49.4
 
 - Amazon oturum çerezleri boşken yeni oturum ürün sayfasından önce ana sayfayı (`https://www.amazon.com.tr/`) açarak ziyaretçi çerezi alır.

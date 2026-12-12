@@ -36,15 +36,26 @@ from typing import Callable, Deque, Dict, Optional
 
 from ...constants import (
     AMAZON_BLOCK_HOLD_SECONDS,
+    AMAZON_BRAKE_HIGH_RATIO,
+    AMAZON_BRAKE_MAX_FACTOR,
+    AMAZON_BRAKE_MID_FACTOR,
+    AMAZON_BRAKE_START_RATIO,
+    AMAZON_FAST_INTERVAL_BRAKE_WEIGHT,
+    AMAZON_FAST_PRIORITY_MAX_SECONDS,
     AMAZON_IP_FAMILY_COOLDOWN_SECONDS,
     AMAZON_IP_SWITCH_HOLD_SECONDS,
     AMAZON_MAIN_LANE_FLOOR,
     AMAZON_MAIN_LANE_SHARE,
+    AMAZON_SLOW_INTERVAL_BRAKE_WEIGHT,
+    AMAZON_SLOW_WINDOW_SHARE,
     AMAZON_SLOWDOWN_MAX,
     AMAZON_SLOWDOWN_RECOVER_SECONDS,
+    AMAZON_SLOWDOWN_STEP,
     AMAZON_START_SLOW_FACTOR,
     AMAZON_START_SLOW_SECONDS,
     AMAZON_STATS_LOG_SECONDS,
+    AMAZON_WINDOW_ADAPT_DECAY,
+    AMAZON_WINDOW_LOW_VOL_DECAY,
     AMAZON_WINDOW_MAX_LIMIT,
     AMAZON_WINDOW_MIN_LIMIT,
     AMAZON_WINDOW_RAISE_EVERY_SECONDS,
@@ -58,7 +69,7 @@ from ...logging_utils import log
 from ...storage import load_json, save_json
 from ...utils import local_now, utc_now
 
-SCHEMA = 3
+SCHEMA = 4
 RATE_LOOKBACK_SECONDS = 300
 WINDOW_WAIT_STEP_SECONDS = 5.0
 MAIN_LANE = "main"
@@ -77,6 +88,7 @@ class AmazonAccess:
         # The starts of the Depo lane (a subset of `starts`) and how many of its threads wait for a slot.
         self.main_starts: Deque[float] = deque()
         self._main_waiting = 0
+        self._priority_waiting = 0
         self.limit = AMAZON_WINDOW_START_LIMIT
         self.threshold: Optional[int] = None
         # True once a block has lowered the limit; a later block never lowers it again.
@@ -178,12 +190,37 @@ class AmazonAccess:
         cap = math.ceil(round(self.limit * AMAZON_MAIN_LANE_SHARE, 6))
         return min(cap, max(AMAZON_MAIN_LANE_FLOOR, len(self.main_starts)))
 
-    def limit_for(self, lane: str = "") -> int:
-        """The Depo lane may use the whole window; the sweep all but the part of the Depo reserve not used yet."""
+    @staticmethod
+    def is_fast_priority(priority_seconds: Optional[int]) -> bool:
+        return priority_seconds is not None and priority_seconds <= AMAZON_FAST_PRIORITY_MAX_SECONDS
+
+    def window_brake_factor(self) -> float:
+        """Proactive brake multiplier that rises smoothly before the 35-minute window hits its limit."""
+        with self._lock:
+            self._prune(self.clock())
+            if self.limit <= 0:
+                return 1.0
+            util = len(self.starts) / self.limit
+        if util < AMAZON_BRAKE_START_RATIO:
+            return 1.0
+        if util < AMAZON_BRAKE_HIGH_RATIO:
+            span = AMAZON_BRAKE_HIGH_RATIO - AMAZON_BRAKE_START_RATIO
+            ratio = (util - AMAZON_BRAKE_START_RATIO) / span
+            return round(1.0 + ratio * (AMAZON_BRAKE_MID_FACTOR - 1.0), 2)
+        clamped = min(1.0, util)
+        span = 1.0 - AMAZON_BRAKE_HIGH_RATIO
+        ratio = (clamped - AMAZON_BRAKE_HIGH_RATIO) / span
+        return round(AMAZON_BRAKE_MID_FACTOR + ratio * (AMAZON_BRAKE_MAX_FACTOR - AMAZON_BRAKE_MID_FACTOR), 2)
+
+    def limit_for(self, lane: str = "", priority_seconds: Optional[int] = None) -> int:
+        """The Depo lane may use the whole window; fast cards share the sweep limit, slower cards cap at 80 %."""
         if lane == MAIN_LANE:
             return self.limit
         unused = max(0, self.depo_reserve() - len(self.main_starts))
-        return max(1, self.limit - unused)
+        sweep_limit = max(1, self.limit - unused)
+        if priority_seconds is not None and not self.is_fast_priority(priority_seconds):
+            return min(sweep_limit, max(1, int(self.limit * AMAZON_SLOW_WINDOW_SHARE)))
+        return sweep_limit
 
     def rate_per_minute(self) -> float:
         now = self.clock()
@@ -191,23 +228,33 @@ class AmazonAccess:
             recent = sum(1 for started in self.starts if now - started <= RATE_LOOKBACK_SECONDS)
         return recent * 60.0 / RATE_LOOKBACK_SECONDS
 
-    def wait_for_window(self, lane: str = "") -> float:
+    def wait_for_window(self, lane: str = "", priority_seconds: Optional[int] = None) -> float:
         """Wait until a request of this lane may start inside the window; returns the seconds waited."""
         waited = 0.0
         main = lane == MAIN_LANE
-        counted = False
+        fast = not main and self.is_fast_priority(priority_seconds)
+        slow = not main and priority_seconds is not None and not fast
+        counted_main = False
+        counted_fast = False
         try:
             while True:
                 with self._lock:
                     now = self.clock()
                     self._prune(now)
-                    limit = self.limit_for(lane)
-                    # A sweep steps aside while the Depo lane waits, so freed slots go to the Depo lane first.
-                    if len(self.starts) < limit and (main or not self._main_waiting):
+                    limit = self.limit_for(lane, priority_seconds)
+                    # Depo waits step aside sweep; fast-card waits step aside slower cards.
+                    if (
+                        len(self.starts) < limit
+                        and (main or not self._main_waiting)
+                        and (not slow or not self._priority_waiting)
+                    ):
                         return waited
-                    if main and not counted:
+                    if main and not counted_main:
                         self._main_waiting += 1
-                        counted = True
+                        counted_main = True
+                    if fast and not counted_fast:
+                        self._priority_waiting += 1
+                        counted_fast = True
                     step = min(WINDOW_WAIT_STEP_SECONDS,
                                max(0.05, self.starts[0] + AMAZON_WINDOW_SECONDS - now) if self.starts else 0.05)
                     if now - self._last_wait_log >= 60:
@@ -217,9 +264,12 @@ class AmazonAccess:
                 self.sleep(step)
                 waited += step
         finally:
-            if counted:
+            if counted_main or counted_fast:
                 with self._lock:
-                    self._main_waiting -= 1
+                    if counted_main:
+                        self._main_waiting -= 1
+                    if counted_fast:
+                        self._priority_waiting -= 1
 
     def restore(self, requests) -> None:
         """Rebuild the window and the last hour from the database after a restart.
@@ -271,15 +321,17 @@ class AmazonAccess:
     # -- results -----------------------------------------------------------------
 
     def speed_factor(self) -> float:
-        """1.0 at normal speed; 2.0 or 4.0 while the governor holds the categories back after a block wave.
+        """1.0 at normal speed; >1.0 while the governor holds categories back after a block wave.
 
-        Every clean AMAZON_SLOWDOWN_RECOVER_SECONDS halves the factor; it is read often, so recovery needs no timer.
+        Every clean AMAZON_SLOWDOWN_RECOVER_SECONDS steps the factor down by AMAZON_SLOWDOWN_STEP
+        until normal speed returns.
         """
         with self._lock:
             now = self.wall()
             changed = False
             while self.slowdown > 1.0 and now - self.slowdown_since >= AMAZON_SLOWDOWN_RECOVER_SECONDS:
-                self.slowdown = max(1.0, self.slowdown / 2)
+                next_val = round(self.slowdown / AMAZON_SLOWDOWN_STEP, 2)
+                self.slowdown = 1.0 if next_val <= 1.05 else next_val
                 self.slowdown_since += AMAZON_SLOWDOWN_RECOVER_SECONDS
                 changed = True
                 if self.slowdown > 1.0:
@@ -290,14 +342,26 @@ class AmazonAccess:
                 self._save()
             return self.slowdown
 
-    def gap_multiplier(self) -> float:
-        """The minimum request gap doubles for a few minutes after every start and stretches with the governor.
+    def interval_multiplier(self, priority_seconds: Optional[int] = None) -> float:
+        """Interval stretch combining block slowdown and proactive window braking, weighted by priority."""
+        pressure = max(self.speed_factor(), self.window_brake_factor())
+        if pressure <= 1.0:
+            return 1.0
+        if self.is_fast_priority(priority_seconds):
+            return round(1.0 + (pressure - 1.0) * AMAZON_FAST_INTERVAL_BRAKE_WEIGHT, 2)
+        if priority_seconds is not None:
+            return round(1.0 + (pressure - 1.0) * AMAZON_SLOW_INTERVAL_BRAKE_WEIGHT, 2)
+        return round(pressure, 2)
 
-        A red watch has no timer of its own (it is read every search round), so the governor slows
-        it down through the gap between requests; the other categories also wait longer intervals.
-        """
+    def gap_multiplier(self, priority_seconds: Optional[int] = None) -> float:
+        """Request gap stretches after start, after a block, and proactively as the window fills."""
         start = AMAZON_START_SLOW_FACTOR if self.wall() < self.slow_until else 1.0
-        return max(start, self.speed_factor())
+        speed = self.speed_factor()
+        brake = self.window_brake_factor()
+        if self.is_fast_priority(priority_seconds):
+            effective_brake = round(1.0 + (brake - 1.0) * 0.75, 2)
+            return max(start, speed, effective_brake)
+        return max(start, speed, brake)
 
     def count(self, name: str, amount: int = 1) -> None:
         with self._lock:
@@ -321,22 +385,26 @@ class AmazonAccess:
     def waves_today(self) -> int:
         return self.waves_count if self.waves_day == local_now().date().isoformat() else 0
 
-    def request_finished(self, blocked: bool, page: str = "", cause: str = "", ip_family: str = "") -> bool:
+    def request_finished(self, blocked: bool, page: str = "", cause: str = "",
+                         ip_family: str = "", succeeded: Optional[bool] = None) -> bool:
         with self._lock:
-            return self._request_finished(blocked, page, cause, ip_family=ip_family)
+            return self._request_finished(blocked, page, cause, ip_family=ip_family, succeeded=succeeded)
 
-    def _request_finished(self, blocked: bool, page: str = "", cause: str = "", ip_family: str = "") -> bool:
+    def _request_finished(self, blocked: bool, page: str = "", cause: str = "",
+                          ip_family: str = "", succeeded: Optional[bool] = None) -> bool:
         self.count("istek")
         now = self.wall()
         family = str(ip_family or "").strip().lower()
         self.events.append((now, blocked))
         while self.events and now - self.events[0][0] > 3600:
             self.events.popleft()
+        is_success = (not blocked) if succeeded is None else bool(succeeded)
         if not blocked:
-            self.episode_open = False
-            if family in {"ipv4", "ipv6"} and family in self.family_blocked_at:
-                self.family_blocked_at.pop(family, None)
-                self._save()
+            if is_success:
+                self.episode_open = False
+                if family in {"ipv4", "ipv6"} and family in self.family_blocked_at:
+                    self.family_blocked_at.pop(family, None)
+                    self._save()
             return False
         self.count("engel")
         previous_block_at = self.last_block_at
@@ -349,22 +417,23 @@ class AmazonAccess:
         switched_clean = False
         if not self.episode_open:
             self.episode_open = True
-            self.slowdown = min(AMAZON_SLOWDOWN_MAX, self.slowdown * 2)
+            self.slowdown = min(AMAZON_SLOWDOWN_MAX, round(self.slowdown * AMAZON_SLOWDOWN_STEP, 2))
             log(f"Amazon hız kademesi: x{self.slowdown:g} (engel sonrası); her {AMAZON_SLOWDOWN_RECOVER_SECONDS // 60} dk "
                 "engelsiz geçince bir kademe gevşer.")
             self._log_wave(now, previous_block_at, page, cause)
             count = self.window_count()
             self.threshold = count
             rate = self.rate_per_minute()
-            if not self.lowered:
-                before = self.limit
-                self.limit = min(self.limit, max(AMAZON_WINDOW_MIN_LIMIT, int(count * AMAZON_WINDOW_THRESHOLD_FACTOR)))
-                self.lowered = True
-                log(f"Amazon engeli: pencerede {count} istek, anlık {rate:.1f} istek/dk; "
-                    f"eşik={count}, pencere sınırı {before} → {self.limit} (bir kez düşürüldü).")
+            before = self.limit
+            if count >= AMAZON_WINDOW_MIN_LIMIT:
+                target = max(AMAZON_WINDOW_MIN_LIMIT, int(count * AMAZON_WINDOW_THRESHOLD_FACTOR))
+                new_limit = max(AMAZON_WINDOW_MIN_LIMIT, min(int(self.limit * AMAZON_WINDOW_ADAPT_DECAY), target))
             else:
-                log(f"Amazon engeli: pencerede {count} istek, anlık {rate:.1f} istek/dk; "
-                    f"eşik={count}; sınır {self.limit} olarak kalıyor (yalnız bir kez düşer).")
+                new_limit = max(AMAZON_WINDOW_MIN_LIMIT, int(self.limit * AMAZON_WINDOW_LOW_VOL_DECAY))
+            self.limit = min(self.limit, new_limit)
+            self.lowered = True
+            log(f"Amazon engeli: pencerede {count} istek, anlık {rate:.1f} istek/dk; "
+                f"eşik={count}, pencere sınırı {before} → {self.limit}.")
             if blocked_family in {"ipv4", "ipv6"}:
                 other = "ipv4" if blocked_family == "ipv6" else "ipv6"
                 other_blocked = self.family_blocked_at.get(other)
@@ -409,6 +478,7 @@ class AmazonAccess:
                     f"depo şeridi son 35 dk={len(self.main_starts)}) | eşik={self.threshold if self.threshold is not None else '-'} | "
                     f"anlık={self.rate_per_minute():.1f} istek/dk | sınır={'bir kez düşürüldü' if self.lowered else 'hiç düşmedi'} | "
                     f"son artıştan beri={(now_wall - self.last_raise_at) / 60:.0f} dk | hız kademesi=x{self.speed_factor():g} | "
+                    f"fren=x{self.window_brake_factor():g} | "
                     f"ip={self.ip_family} | başlangıç yarım hızı kalan={slow} dk")
 
     def stats_due(self) -> bool:

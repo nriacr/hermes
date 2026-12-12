@@ -617,9 +617,9 @@ class ResultRecorder:
             if outcome.blocked or provider.is_protection_error(exc):
                 state_ops.note_guard(run.state, state_ops.site_guard_key(watch.site), watch.name or watch.url,
                                      access_error, seller)
-            else:
-                # A recovery probe is consumed once even when access worked but found
-                # nothing; an old guard cannot keep bypassing the priority schedule.
+            elif normal_empty:
+                # A recovery probe is consumed only when access genuinely succeeded
+                # (normal empty search/missing offer), never on unreadable/transport errors.
                 state_ops.clear_guard(run.state, state_ops.site_guard_key(watch.site), seller)
         silent = alerts.is_silent_access_error(access_error)
         reportable_search_error = is_search and not normal_empty and not silent

@@ -324,6 +324,14 @@ class AmazonClient:
     def lane(self, value: str) -> None:
         self._local.lane = value
 
+    @property
+    def priority_seconds(self) -> Optional[int]:
+        return getattr(self._local, "priority_seconds", None)
+
+    @priority_seconds.setter
+    def priority_seconds(self, value: Optional[int]) -> None:
+        self._local.priority_seconds = value
+
     def close(self) -> None:
         with self._turn_lock:
             try:
@@ -364,10 +372,11 @@ class AmazonClient:
 
     def _timed(self, method: str, url: str, expect_search: bool, read, on_request=None, check_access=lambda: None):
         lane = self.lane
+        priority_seconds = self.priority_seconds
         # The window is waited for before the request lock, so a full lane never holds the other one back.
-        self.access.wait_for_window(lane)
+        self.access.wait_for_window(lane, priority_seconds=priority_seconds)
         with self._turn(lane):
-            return self._timed_locked(method, url, expect_search, read, on_request, lane, check_access)
+            return self._timed_locked(method, url, expect_search, read, on_request, lane, check_access, priority_seconds)
 
     @contextmanager
     def _turn(self, lane: str):
@@ -391,11 +400,11 @@ class AmazonClient:
                 self._last_turn_lane = lane
                 self._turn_lock.notify_all()
 
-    def _timed_locked(self, method: str, url: str, expect_search: bool, read, on_request, lane: str, check_access):
-        # A random wait between two requests; right after a start and after a block it is stretched. Time
-        # already spent since the previous request ended (parsing its page) counts towards it.
+    def _timed_locked(self, method: str, url: str, expect_search: bool, read, on_request, lane: str, check_access,
+                      priority_seconds: Optional[int] = None):
+        # A random wait between two requests; right after a start, after a block, and as the window fills it stretches.
         low, high = self.delay_range
-        delay = random.uniform(low, high) * self.access.gap_multiplier()
+        delay = random.uniform(low, high) * self.access.gap_multiplier(priority_seconds)
         since_last = None if self._last_request_end is None else self.clock() - self._last_request_end
         remaining = delay if since_last is None else max(0.0, delay - since_last)
         if remaining > 0:
@@ -432,7 +441,8 @@ class AmazonClient:
                 or str((getattr(caught_exc, "hermes_transport", None) or {}).get("ip_family") or "").lower()
             )
             switched_clean = self.access.request_finished(
-                blocked, extract_asin_from_url(url) or url, cause, ip_family=observed_family
+                blocked, extract_asin_from_url(url) or url, cause,
+                ip_family=observed_family, succeeded=(outcome == "ok"),
             )
             if blocked and switched_clean and caught_exc is not None:
                 caught_exc.ip_family_switched = True
