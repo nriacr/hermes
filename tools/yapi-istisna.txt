@@ -1,3 +1,3 @@
-# Yapı kuralı istisnaları (dosya deseni # gerekçe). Liste küçülür, büyümez; yeni satır için Nuri onayı gerekir.
+# Yapı kuralı istisnaları (dosya deseni # gerekçe). Liste küçülür, büyümez; yeni satır için depo sahibinin onayı gerekir.
 ha-addon/CHANGELOG.md   # Home Assistant eklenti sayfasının Değişiklikler sekmesi tek dosya ister (sürüm geçmişi)
 ha-addon/README.md     # Home Assistant eklenti belgesi tek dosya ister (DOCS.md yok)
