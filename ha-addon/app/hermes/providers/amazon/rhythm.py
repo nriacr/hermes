@@ -102,6 +102,6 @@ class RhythmMixin:
         rhythm = self.rhythms.get(key)
         if rhythm is None or rhythm.main_at is None:
             return True
-        if self.is_red(watch) and rhythm.main_cycle == self.cycle_no:
+        if self.is_red(watch) and not self.next_read_is_main(watch) and rhythm.main_cycle == self.cycle_no:
             return False
         return time.monotonic() - rhythm.main_at >= self.main_interval(watch)

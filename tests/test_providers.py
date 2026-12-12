@@ -159,18 +159,27 @@ class AmazonRhythmTests(AmazonTestCase):
         self.assertTrue(self.provider.needs_sweep(search))
         self.assertTrue(amazon_reader.AmazonProvider.has_depo_lane)
 
-    def test_a_red_watch_is_read_once_per_round_whichever_lane_gets_to_it(self):
-        rule = watch(url=ROOT)
+    def test_a_red_watch_is_read_once_per_round_when_it_sweeps_variants(self):
+        single = watch(url=ROOT)
         with self.serve({ROOT: priced()}), patch.object(amazon_reader.time, "monotonic", return_value=1000):
-            self.assertTrue(self.provider.read_due(rule))
-            self.read(rule)
+            self.assertTrue(self.provider.read_due(single))
+            self.read(single)
+        with patch.object(amazon_reader.time, "monotonic", return_value=1010):
+            self.assertFalse(self.provider.read_due(single))  # respects its 1-minute interval
+        with patch.object(amazon_reader.time, "monotonic", return_value=1061):
+            self.assertTrue(self.provider.read_due(single))  # Depo-lane 1-min card does not wait for sweep round
+
+        family = watch(url=ROOT + "?v=1", include_variations=True)
+        with self.serve({ROOT + "?v=1": priced()}), patch.object(amazon_reader.time, "monotonic", return_value=1000):
+            self.assertTrue(self.provider.read_due(family))
+            self.read(family)
         with patch.object(amazon_reader.time, "monotonic", return_value=1500):
-            self.assertFalse(self.provider.read_due(rule))  # same round, however long it takes
+            self.assertFalse(self.provider.read_due(family))  # same round, however long it takes
         self.provider.begin_cycle()
         with patch.object(amazon_reader.time, "monotonic", return_value=1500):
-            self.assertTrue(self.provider.read_due(rule))
+            self.assertTrue(self.provider.read_due(family))
         with patch.object(amazon_reader.time, "monotonic", return_value=1010):
-            self.assertFalse(self.provider.read_due(rule))  # a round that ends within 20 s waits for the floor
+            self.assertFalse(self.provider.read_due(family))  # a round that ends within 20 s waits for the floor
 
     def test_the_depo_lane_reads_a_product_without_variants_in_full_in_its_lane(self):
         rule = watch("Tek", url=ROOT, target="100000")
@@ -339,9 +348,9 @@ class AmazonCategoryRhythmTests(AmazonTestCase):
         slow_rule = watch(url=ROOT, priority="15m")
         self.first_read(rule, "100,00")
         access = self.client.access
-        site_block(access)  # x1.5 slowdown -> 1.25x for fast (1m), 1.75x for slow (15m)
+        site_block(access)  # x1.5 slowdown -> 1.25x for fast (1m), 1.50x for slow (15m)
         self.assertEqual(self.provider.main_interval(rule), 1.25 * PRIORITY_INTERVAL_SECONDS["1m"])
-        self.assertEqual(self.provider.main_interval(slow_rule), 1.75 * PRIORITY_INTERVAL_SECONDS["15m"])
+        self.assertEqual(self.provider.main_interval(slow_rule), 1.5 * PRIORITY_INTERVAL_SECONDS["15m"])
         self.assertFalse(self.due_after(rule, 1.25 * PRIORITY_INTERVAL_SECONDS["1m"] - 1))
         self.assertTrue(self.due_after(rule, 1.25 * PRIORITY_INTERVAL_SECONDS["1m"]))
         access.slowdown_since -= AMAZON_SLOWDOWN_RECOVER_SECONDS  # a clean stretch passes
@@ -668,8 +677,8 @@ class AmazonProductTests(AmazonTestCase):
         self.assertIsNone(self.provider._remembered_exclusion(CHILD, changed))
         self.provider._remember_exclusion(CHILD, rule, [])
         entry = self.client.excluded_pages[CHILD]
-        self.assertGreater(entry["refresh_at"], time.monotonic() + 15 * 60 - 1)
-        self.assertLess(entry["refresh_at"], time.monotonic() + 45 * 60 + 1)
+        self.assertGreater(entry["refresh_at"], time.monotonic() + 3 * 3600 - 1)
+        self.assertLess(entry["refresh_at"], time.monotonic() + 9 * 3600 + 1)
         with patch.object(amazon_reader.time, "monotonic", return_value=entry["refresh_at"] + 1):
             self.assertIsNone(self.provider._remembered_exclusion(CHILD, rule))
 
@@ -947,6 +956,8 @@ class OtherSiteTests(unittest.TestCase):
             remembered = after._remembered_exclusion("page-512", rule)
             self.assertEqual(remembered["variations"], neighbours)
             self.assertIsNone(after._remembered_exclusion("page-512", SimpleNamespace(excluded_terms=["1 TB"])))
+        from hermes.constants import AMAZON_EXCLUDED_PAGE_REFRESH_SECONDS
+        self.assertEqual(AMAZON_EXCLUDED_PAGE_REFRESH_SECONDS, 6 * 3600)
 
     def test_beymenclub_fetch_uses_its_browser_shaped_headers(self):
         response = SimpleNamespace(status_code=200, headers={"content-type": "text/html; charset=utf-8"},

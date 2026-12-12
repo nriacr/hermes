@@ -204,7 +204,7 @@ class AdaptiveLimitTests(unittest.TestCase):
         self.use_window(280)
         self.access.request_finished(True, "B000000001")
         self.assertEqual((self.access.limit, self.access.threshold, self.access.lowered), (238, 280, True))
-        self.assertEqual(self.access.gap_multiplier(), 3.0)
+        self.assertEqual(self.access.gap_multiplier(), 2.2)
         self.assertEqual(self.access.last_block_at, self.fake.now)
 
     def test_after_a_block_requests_are_held_back_for_the_first_pause_step(self):
@@ -270,25 +270,37 @@ class AdaptiveLimitTests(unittest.TestCase):
 
     def test_window_brake_factor_ramps_proactively_before_limit(self):
         self.access.limit = 100
-        self.use_window(50)
+        self.use_window(75)
         self.assertEqual(self.access.window_brake_factor(), 1.0)
         self.access.starts.clear()
-        self.use_window(75)
+        self.use_window(86)
         self.assertGreater(self.access.window_brake_factor(), 1.0)
-        self.assertLessEqual(self.access.window_brake_factor(), 1.8)
+        self.assertLessEqual(self.access.window_brake_factor(), 1.4)
         self.access.starts.clear()
-        self.use_window(95)
-        self.assertGreater(self.access.window_brake_factor(), 1.8)
-        self.assertLessEqual(self.access.window_brake_factor(), 3.0)
+        self.use_window(96)
+        self.assertGreater(self.access.window_brake_factor(), 1.4)
+        self.assertLessEqual(self.access.window_brake_factor(), 2.2)
 
     def test_fast_priority_gets_reserved_window_and_lighter_braking_than_slow_priority(self):
         self.fake.advance(AMAZON_START_SLOW_SECONDS + 1)
         self.access.limit = 100
-        self.assertEqual(self.access.limit_for("", priority_seconds=60), 88)
-        self.assertEqual(self.access.limit_for("", priority_seconds=900), 80)
-        self.use_window(95)
+        for _ in range(12):
+            self.access.request_started(MAIN_LANE)
+        self.assertEqual(self.access.limit_for("", priority_seconds=60), 100)
+        self.assertEqual(self.access.limit_for("", priority_seconds=900), 95)
+        self.use_window(83)
         self.assertLess(self.access.interval_multiplier(60), self.access.interval_multiplier(900))
         self.assertLess(self.access.gap_multiplier(60), self.access.gap_multiplier(900))
+
+    def test_slow_priority_does_not_stall_at_82_percent_window_use(self):
+        self.access.limit = 100
+        for _ in range(12):
+            self.access.request_started(MAIN_LANE)
+        self.use_window(70)
+        before = self.fake.now
+        waited = self.access.wait_for_window("", priority_seconds=300)
+        self.assertEqual(waited, 0.0)
+        self.assertEqual(self.fake.now, before)
 
     def test_non_protection_error_does_not_close_block_episode(self):
         self.use_window(200)

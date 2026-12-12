@@ -2,7 +2,7 @@ import os
 import secrets
 from pathlib import Path
 
-APP_VERSION = "4.49.5"
+APP_VERSION = "4.49.6"
 PROCESS_BOOT_ID = secrets.token_hex(6)
 
 # Persistent add-on data. File names are a public interface: 2.x releases read
@@ -157,14 +157,14 @@ AMAZON_WINDOW_RAISE_MIN_USE = 0.75
 AMAZON_WINDOW_THRESHOLD_FACTOR = 0.85
 AMAZON_WINDOW_ADAPT_DECAY = 0.90
 AMAZON_WINDOW_LOW_VOL_DECAY = 0.95
-AMAZON_BRAKE_START_RATIO = 0.65
-AMAZON_BRAKE_HIGH_RATIO = 0.85
-AMAZON_BRAKE_MID_FACTOR = 1.8
-AMAZON_BRAKE_MAX_FACTOR = 3.0
+AMAZON_BRAKE_START_RATIO = 0.80
+AMAZON_BRAKE_HIGH_RATIO = 0.92
+AMAZON_BRAKE_MID_FACTOR = 1.4
+AMAZON_BRAKE_MAX_FACTOR = 2.2
 AMAZON_FAST_PRIORITY_MAX_SECONDS = 180
-AMAZON_SLOW_WINDOW_SHARE = 0.80
+AMAZON_SLOW_WINDOW_SHARE = 0.95
 AMAZON_FAST_INTERVAL_BRAKE_WEIGHT = 0.5
-AMAZON_SLOW_INTERVAL_BRAKE_WEIGHT = 1.5
+AMAZON_SLOW_INTERVAL_BRAKE_WEIGHT = 1.0
 # 3.3.1: a block lowers the limit only once (never below 200) and the limit may rise again
 # after every clean hour. The first 3.3.0 night showed that blocks do not follow the request
 # count (one came at 0.2 requests/min), so a limit that fell with every block only starved
@@ -186,7 +186,7 @@ AMAZON_BLOCK_HOLD_SECONDS = PROTECTION_PAUSE_LADDER_SECONDS[0]
 # offers show up, and every variant): a one-minute card at most once per search round, the others every
 # PRIORITY_INTERVAL_SECONDS. A variant page that a watch excludes by title is read once
 # for its neighbours and then taken from memory for 30 minutes.
-AMAZON_EXCLUDED_PAGE_REFRESH_SECONDS = 30 * 60
+AMAZON_EXCLUDED_PAGE_REFRESH_SECONDS = 6 * 3600
 AMAZON_STATS_LOG_SECONDS = 10 * 60
 AMAZON_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 

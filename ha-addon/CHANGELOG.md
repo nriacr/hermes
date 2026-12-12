@@ -1,5 +1,9 @@
 # Değişiklik günlüğü
 
+## 4.49.6
+
+- Amazon tarama gecikmeleri giderildi: seçilmeyen varyantların sayfa önbelleği 6 saate çıkarıldı, 5 dk+ kartların `%80` pencerede tıkanması önlendi (`%95`), proaktif fren eşiği `%80`e çekilip yumuşatıldı ve tek sayfalık 1 dk kartların tarama turu beklemesi kaldırıldı.
+
 ## 4.49.5
 
 - Amazon dinamik hız ve proaktif frenleme kontrolü: 35 dakikalık pencere doldukça (`%65–%100`) engele çarpmadan önce kademeli fren uygulanır; engel sonrası pencere sınırı sürekli AIMD (`90–260`) ile uyarlanır ve hız kademesi daha yumuşak (`1,5×`, 15 dk) adımlanır.
